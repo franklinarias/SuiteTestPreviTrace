@@ -13,7 +13,7 @@ patterns:
     is_negative_control: false
     actor_scope: single_customer
     expected_actions: ["CHALLENGE", "REVIEW", "BLOCK"]
-    expected_rule_ids: ["ECOM_HIGH_DEVICE_RISK", "STRESS_ECOM_VAA"]
+    expected_rule_ids: ["ECOM_CARD_TEST_VEL", "ECOM_CARD_TEST_SLOW_DRIP", "ECOM_HIGH_DEVICE_RISK", "STRESS_ECOM_VAA"]
     steps:
       - action: card_auth
         channel: ecom
@@ -32,7 +32,7 @@ patterns:
     is_negative_control: false
     actor_scope: single_customer
     expected_actions: ["REVIEW", "BLOCK", "CHALLENGE"]
-    expected_rule_ids: []
+    expected_rule_ids: ["ATM_PIN_FAIL_THEN_WD"]
     steps:
       - action: atm_event
         event_type: atm_pin_fail
@@ -56,7 +56,7 @@ patterns:
     is_negative_control: false
     actor_scope: single_customer
     expected_actions: ["BLOCK", "REVIEW"]
-    expected_rule_ids: ["DEMO_ATO_CHAIN", "STRESS_A2A_COMBO"]
+    expected_rule_ids: ["ATO_SESSION_ROTATION_CHAIN", "APP_NEW_BENE_MISMATCH", "DEMO_ATO_CHAIN", "STRESS_A2A_COMBO"]
     steps:
       - action: telemetry_session
         channel: mobile_app
@@ -114,7 +114,7 @@ patterns:
     is_negative_control: false
     actor_scope: multi_customer_same_beneficiary
     expected_actions: ["REVIEW", "BLOCK"]
-    expected_rule_ids: ["DEMO_ATO_CHAIN", "STRESS_A2A_HIGH_AMT"]
+    expected_rule_ids: ["MULE_SHARED_BENEFICIARY_GRAPH", "DEMO_ATO_CHAIN", "STRESS_A2A_HIGH_AMT"]
     steps:
       - action: digital_event
         event_type: a2a_transfer
@@ -140,7 +140,7 @@ patterns:
     is_negative_control: false
     actor_scope: single_customer
     expected_actions: ["REVIEW", "BLOCK", "CHALLENGE"]
-    expected_rule_ids: ["ECOM_HIGH_DEVICE_RISK", "ECOM_HIGH_VAL", "STRESS_ECOM_VAA"]
+    expected_rule_ids: ["ECOM_VELOCITY_BURST", "ECOM_HIGH_DEVICE_RISK", "ECOM_HIGH_VAL", "STRESS_ECOM_VAA"]
     steps:
       - action: card_auth
         channel: ecom
@@ -180,12 +180,12 @@ patterns:
     is_negative_control: false
     actor_scope: single_customer
     expected_actions: ["REVIEW", "BLOCK"]
-    expected_rule_ids: ["ECOM_HIGH_VAL", "ECOM_BLOCKED_IP", "STRESS_ECOM_HIGH_AMT", "STRESS_ECOM_BLOCKED_IP"]
+    expected_rule_ids: ["ECOM_HIGH_VAL", "ECOM_BLOCKED_IP", "ECOM_HIGH_RISK_MCC", "STRESS_ECOM_HIGH_AMT", "STRESS_ECOM_BLOCKED_IP"]
     steps:
       - action: card_auth
         channel: ecom
         amount: {min: 45.00, max: 250.00}
-        mcc: "5944"
+        mcc: "5411"
         country_code: "PA"
         ip_address: "190.14.1.10"
         external_scores: {profile: "normal"}
@@ -213,7 +213,7 @@ patterns:
     is_negative_control: false
     actor_scope: single_customer
     expected_actions: ["BLOCK", "REVIEW"]
-    expected_rule_ids: ["DEMO_ATO_CHAIN", "STRESS_A2A_HIGH_AMT", "STRESS_A2A_COMBO"]
+    expected_rule_ids: ["MULE_SHARED_BENEFICIARY_GRAPH", "DEMO_ATO_CHAIN", "STRESS_A2A_HIGH_AMT", "STRESS_A2A_COMBO"]
     steps:
       - action: digital_event
         event_type: a2a_transfer
@@ -245,6 +245,8 @@ patterns:
         customer_pool_max: 20
         amount: [40.00, 55.00, 70.00]
         country_code: "PA"
+        occurred_at_offset_s: -1800
+        occurred_at_step_s: 600
         external_scores: {profile: "normal"}
         is_negative_control: true
         expected_actions: ["APPROVE"]
@@ -268,7 +270,7 @@ patterns:
     is_negative_control: false
     actor_scope: single_customer
     expected_actions: ["REVIEW", "BLOCK", "CHALLENGE"]
-    expected_rule_ids: ["ECOM_BLOCKED_IP", "ECOM_HIGH_RISK_MCC", "ECOM_HIGH_VAL", "STRESS_ECOM_BLOCKED_IP", "STRESS_ECOM_HR_MCC"]
+    expected_rule_ids: ["ECOM_BLOCKED_IP", "ECOM_HIGH_RISK_MCC", "ECOM_HIGH_VAL"]
     steps:
       - action: telemetry_session
         channel: ecom

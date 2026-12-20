@@ -10,7 +10,7 @@ patterns:
     is_negative_control: false
     actor_scope: single_customer
     expected_actions: ["REVIEW", "BLOCK", "CHALLENGE"]
-    expected_rule_ids: ["DEMO_ATO_CHAIN", "STRESS_A2A_HIGH_AMT"]
+    expected_rule_ids: ["APP_NEW_BENE_MISMATCH", "DEMO_ATO_CHAIN", "STRESS_A2A_HIGH_AMT"]
     steps:
       - action: verify_beneficiary
         channel: mobile_app
@@ -40,7 +40,7 @@ patterns:
     is_negative_control: false
     actor_scope: fan_out_beneficiaries
     expected_actions: ["REVIEW", "BLOCK"]
-    expected_rule_ids: []
+    expected_rule_ids: ["A2A_FAN_OUT_LAYERING"]
     steps:
       - action: digital_event
         event_type: a2a_transfer
@@ -64,7 +64,7 @@ patterns:
     is_negative_control: false
     actor_scope: fan_in_account
     expected_actions: ["REVIEW", "BLOCK"]
-    expected_rule_ids: ["DEMO_ATO_CHAIN", "STRESS_A2A_HIGH_AMT"]
+    expected_rule_ids: ["A2A_FAN_IN_CONSOLIDATION", "MULE_SHARED_BENEFICIARY_GRAPH", "DEMO_ATO_CHAIN", "STRESS_A2A_HIGH_AMT"]
     steps:
       - action: digital_event
         event_type: a2a_transfer
@@ -100,7 +100,7 @@ patterns:
     is_negative_control: false
     actor_scope: single_customer
     expected_actions: ["REVIEW", "BLOCK", "CHALLENGE"]
-    expected_rule_ids: ["DEMO_ATO_CHAIN"]
+    expected_rule_ids: ["A2A_BENEFICIARY_ENUM"]
     steps:
       - action: verify_beneficiary
         channel: mobile_app
@@ -128,7 +128,7 @@ patterns:
     is_negative_control: false
     actor_scope: multi_customer_same_device
     expected_actions: ["CHALLENGE", "REVIEW", "BLOCK"]
-    expected_rule_ids: []
+    expected_rule_ids: ["WEB_CREDENTIAL_STUFFING"]
     steps:
       - action: digital_event
         event_type: login
@@ -153,7 +153,7 @@ patterns:
     is_negative_control: false
     actor_scope: single_customer
     expected_actions: ["BLOCK", "REVIEW"]
-    expected_rule_ids: ["DEMO_ATO_CHAIN", "STRESS_A2A_COMBO"]
+    expected_rule_ids: ["ATO_SESSION_ROTATION_CHAIN", "DEMO_ATO_CHAIN", "STRESS_A2A_COMBO"]
     steps:
       - action: telemetry_session
         channel: mobile_app

@@ -73,6 +73,7 @@ patterns:
       - action: atm_event
         event_type: card_auth
         amount: {min: 60.00, max: 200.00}
+        occurred_at_offset_s: -1800
         external_scores: {profile: "normal"}
         is_negative_control: true
         expected_actions: ["APPROVE"]

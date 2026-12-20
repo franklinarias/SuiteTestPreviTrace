@@ -10,7 +10,7 @@ patterns:
     is_negative_control: false
     actor_scope: single_customer
     expected_actions: ["REVIEW", "BLOCK", "CHALLENGE"]
-    expected_rule_ids: []
+    expected_rule_ids: ["CARD_IMPOSSIBLE_TRAVEL"]
     shared_vars:
       merchant_country_b: "US"
     steps:
@@ -40,7 +40,7 @@ patterns:
     is_negative_control: false
     actor_scope: single_customer
     expected_actions: ["REVIEW", "BLOCK", "CHALLENGE"]
-    expected_rule_ids: []
+    expected_rule_ids: ["LOGIN_IMPOSSIBLE_TRAVEL"]
     steps:
       - action: digital_event
         event_type: login
@@ -69,7 +69,7 @@ patterns:
     is_negative_control: false
     actor_scope: single_customer
     expected_actions: ["REVIEW", "BLOCK", "CHALLENGE"]
-    expected_rule_ids: ["ECOM_HIGH_VAL", "STRESS_ECOM_HIGH_AMT"]
+    expected_rule_ids: ["TX_NOCTURNAL_HIGH_AMT", "ECOM_HIGH_VAL", "STRESS_ECOM_HIGH_AMT"]
     steps:
       - action: card_auth
         channel: ecom
@@ -90,7 +90,7 @@ patterns:
     is_negative_control: false
     actor_scope: single_customer
     expected_actions: ["REVIEW", "BLOCK", "CHALLENGE"]
-    expected_rule_ids: []
+    expected_rule_ids: ["ECOM_TEST_THEN_ATM_CASHOUT"]
     steps:
       - action: card_auth
         channel: ecom
@@ -118,7 +118,7 @@ patterns:
     is_negative_control: false
     actor_scope: single_customer
     expected_actions: ["REVIEW", "BLOCK", "CHALLENGE"]
-    expected_rule_ids: []
+    expected_rule_ids: ["POS_MULTI_MCC_BURST"]
     steps:
       - action: card_auth
         channel: pos

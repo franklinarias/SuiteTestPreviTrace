@@ -10,7 +10,7 @@ patterns:
     is_negative_control: false
     actor_scope: single_customer
     expected_actions: ["CHALLENGE", "REVIEW", "BLOCK"]
-    expected_rule_ids: []
+    expected_rule_ids: ["ECOM_BIN_ENUMERATION"]
     steps:
       - action: card_auth
         channel: ecom
@@ -35,7 +35,7 @@ patterns:
     is_negative_control: false
     actor_scope: single_customer
     expected_actions: ["REVIEW", "BLOCK"]
-    expected_rule_ids: []
+    expected_rule_ids: ["CARD_IMPOSSIBLE_TRAVEL"]
     steps:
       - action: card_auth
         channel: pos
@@ -65,7 +65,7 @@ patterns:
     is_negative_control: false
     actor_scope: single_customer
     expected_actions: ["REVIEW", "BLOCK"]
-    expected_rule_ids: ["STRESS_POS_HR_MCC", "STRESS_POS_VAA"]
+    expected_rule_ids: ["POS_HIGH_RISK_MCC", "POS_HIGH_VAA", "POS_HIGH_VAL", "STRESS_POS_HR_MCC", "STRESS_POS_VAA"]
     steps:
       - action: card_auth
         channel: pos
@@ -85,7 +85,7 @@ patterns:
     is_negative_control: false
     actor_scope: single_customer
     expected_actions: ["CHALLENGE", "REVIEW", "BLOCK"]
-    expected_rule_ids: []
+    expected_rule_ids: ["ECOM_CARD_TEST_VEL", "ECOM_CARD_TEST_SLOW_DRIP"]
     steps:
       - action: card_auth
         channel: ecom
@@ -107,7 +107,7 @@ patterns:
     is_negative_control: false
     actor_scope: single_customer
     expected_actions: ["REVIEW", "BLOCK", "CHALLENGE"]
-    expected_rule_ids: []
+    expected_rule_ids: ["ECOM_VELOCITY_BURST"]
     steps:
       - action: card_auth
         channel: ecom

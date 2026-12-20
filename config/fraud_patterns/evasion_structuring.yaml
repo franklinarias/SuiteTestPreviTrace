@@ -10,7 +10,7 @@ patterns:
     is_negative_control: false
     actor_scope: single_customer
     expected_actions: ["REVIEW", "BLOCK", "CHALLENGE"]
-    expected_rule_ids: ["DEMO_ATO_CHAIN"]
+    expected_rule_ids: ["A2A_STRUCTURING_SUM"]
     steps:
       - action: digital_event
         event_type: a2a_transfer
@@ -33,7 +33,7 @@ patterns:
     is_negative_control: false
     actor_scope: single_customer
     expected_actions: ["REVIEW", "BLOCK", "CHALLENGE"]
-    expected_rule_ids: []
+    expected_rule_ids: ["ECOM_STRUCTURING_SUM"]
     steps:
       - action: card_auth
         channel: ecom
@@ -56,7 +56,7 @@ patterns:
     is_negative_control: false
     actor_scope: single_customer
     expected_actions: ["CHALLENGE", "REVIEW", "BLOCK"]
-    expected_rule_ids: []
+    expected_rule_ids: ["ECOM_CARD_TEST_SLOW_DRIP"]
     steps:
       - action: card_auth
         channel: ecom
@@ -78,7 +78,7 @@ patterns:
     is_negative_control: false
     actor_scope: multi_customer_same_beneficiary
     expected_actions: ["REVIEW", "BLOCK"]
-    expected_rule_ids: []
+    expected_rule_ids: ["MULE_SHARED_BENEFICIARY_GRAPH"]
     steps:
       - action: digital_event
         event_type: a2a_transfer
@@ -104,7 +104,7 @@ patterns:
     is_negative_control: false
     actor_scope: single_customer
     expected_actions: ["BLOCK", "REVIEW", "CHALLENGE"]
-    expected_rule_ids: ["DEMO_ATO_CHAIN", "STRESS_A2A_COMBO"]
+    expected_rule_ids: ["ATO_SESSION_ROTATION_CHAIN"]
     steps:
       - action: digital_event
         event_type: login

@@ -10,7 +10,7 @@ patterns:
     is_negative_control: false
     actor_scope: multi_customer_same_device
     expected_actions: ["REVIEW", "BLOCK", "CHALLENGE"]
-    expected_rule_ids: []
+    expected_rule_ids: ["ONB_SYNTHETIC_DEVICE_REUSE"]
     steps:
       - action: onboarding
         channel: mobile_app
@@ -34,7 +34,7 @@ patterns:
     is_negative_control: false
     actor_scope: single_customer
     expected_actions: ["REVIEW", "BLOCK"]
-    expected_rule_ids: ["DEMO_ATO_CHAIN", "STRESS_A2A_HIGH_AMT"]
+    expected_rule_ids: ["NEW_ACCOUNT_INSTANT_DRAIN", "DEMO_ATO_CHAIN", "STRESS_A2A_HIGH_AMT"]
     steps:
       - action: onboarding
         channel: mobile_app
@@ -67,7 +67,7 @@ patterns:
     is_negative_control: false
     actor_scope: multi_customer_same_device
     expected_actions: ["REVIEW", "BLOCK", "CHALLENGE"]
-    expected_rule_ids: []
+    expected_rule_ids: ["ONB_VELOCITY_BURST"]
     steps:
       - action: onboarding
         channel: mobile_app
