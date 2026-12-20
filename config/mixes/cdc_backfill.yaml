@@ -1,0 +1,28 @@
+name: cdc_backfill
+description: "Tormenta de ingesta CDC desde core bancario legado con alta tasa de duplicados (20%)"
+actors:
+  card_authorizer:
+    weight: 10
+    channels: {pos: 0.60, ecom: 0.40}
+    edge_tokenize_ratio: 0.10
+    idempotency_replay_ratio: 0.05
+  atm_network:
+    weight: 0
+  digital_banking:
+    weight: 0
+  core_cdc:
+    weight: 90
+    duplicate_ratio: 0.20
+  onboarding:
+    weight: 0
+  backoffice:
+    weight: 0
+fraud:
+  global_ratio: 0.02
+  patterns: [high_risk_mcc_and_ip, velocity_burst]
+population:
+  customers: 50000
+  seed: 707
+tenants:
+  count: 1
+  distribution: uniform

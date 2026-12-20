@@ -1,0 +1,33 @@
+name: multi_tenant_noisy
+description: "Escenario vecino ruidoso: 3 tenants donde el tenant 1 concentra el 80% del tráfico"
+actors:
+  card_authorizer:
+    weight: 55
+    channels: {pos: 0.60, ecom: 0.40}
+    edge_tokenize_ratio: 0.20
+    idempotency_replay_ratio: 0.03
+  atm_network:
+    weight: 10
+    pin_fail_ratio: 0.08
+  digital_banking:
+    weight: 20
+    flow: {login: 0.45, transfer: 0.35, device_change: 0.10, sensitive_change: 0.10}
+    verify_beneficiary_ratio: 0.85
+  core_cdc:
+    weight: 10
+    duplicate_ratio: 0.05
+  onboarding:
+    weight: 2
+  backoffice:
+    weight: 3
+    think_time_s: [2.0, 6.0]
+fraud:
+  global_ratio: 0.02
+  patterns: [card_testing, ato_transfer, high_risk_mcc_and_ip]
+population:
+  customers: 60000
+  seed: 333
+tenants:
+  count: 3
+  distribution: noisy_neighbor
+  weights: [0.80, 0.10, 0.10]

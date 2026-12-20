@@ -1,0 +1,31 @@
+name: demo_remote
+description: "Mix M2M (solo X-API-Key, sin login backoffice) calibrado para https://demo.previtrace.com"
+actors:
+  card_authorizer:
+    weight: 50
+    channels: {pos: 0.45, ecom: 0.55}
+    edge_tokenize_ratio: 0.20
+    idempotency_replay_ratio: 0.05
+  atm_network:
+    weight: 10
+    pin_fail_ratio: 0.10
+  digital_banking:
+    weight: 25
+    flow: {login: 0.35, transfer: 0.50, device_change: 0.08, sensitive_change: 0.07}
+    verify_beneficiary_ratio: 0.80
+  core_cdc:
+    weight: 12
+    duplicate_ratio: 0.10
+  onboarding:
+    weight: 3
+  backoffice:
+    weight: 0
+fraud:
+  global_ratio: 0.12
+  patterns: [ecom_high_value, a2a_high_value_mule, cross_border_zscore, native_signals_attack]
+population:
+  customers: 10000
+  seed: 2026
+tenants:
+  count: 1
+  distribution: uniform

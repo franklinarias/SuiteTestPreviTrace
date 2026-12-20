@@ -1,0 +1,744 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>PreviTrace Stress Suite — Consola Web</title>
+<style>
+  :root {
+    --bg: #0b1120; --panel: #111827; --card: #1e293b; --border: #334155;
+    --text: #e2e8f0; --muted: #94a3b8; --accent: #38bdf8; --accent-hover: #0ea5e9;
+    --green: #22c55e; --red: #ef4444; --amber: #f59e0b;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Inter, system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); }
+  header {
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    padding: 14px 24px; background: var(--panel); border-bottom: 1px solid var(--border);
+    position: sticky; top: 0; z-index: 20;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px; }
+  .brand span.dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); display: inline-block; }
+  .status-pill {
+    display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px;
+    border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--card); border: 1px solid var(--border);
+  }
+  .status-pill.running { border-color: var(--amber); color: #fde68a; background: rgba(245,158,11,.12); }
+  .status-pill.finished { border-color: var(--green); color: #86efac; background: rgba(34,197,94,.12); }
+  .status-pill.failed { border-color: var(--red); color: #fca5a5; background: rgba(239,68,68,.12); }
+
+  nav.tabs {
+    display: flex; gap: 4px; padding: 0 24px; background: var(--panel); border-bottom: 1px solid var(--border);
+  }
+  nav.tabs button {
+    background: none; border: none; color: var(--muted); padding: 12px 18px; cursor: pointer;
+    font-size: 14px; font-weight: 600; border-bottom: 2px solid transparent; transition: all .15s;
+  }
+  nav.tabs button:hover { color: var(--text); }
+  nav.tabs button.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+  main { max-width: 1360px; margin: 0 auto; padding: 20px 24px; }
+  .tab-panel { display: none; }
+  .tab-panel.active { display: block; }
+
+  .grid-2 { display: grid; grid-template-columns: 440px 1fr; gap: 20px; align-items: start; }
+  @media (max-width: 980px) { .grid-2 { grid-template-columns: 1fr; } }
+
+  .card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 18px; margin-bottom: 16px;
+  }
+  .card h2 { margin: 0 0 12px 0; font-size: 15px; color: #f8fafc; display: flex; justify-content: space-between; align-items: center; }
+  .card h3 { margin: 14px 0 8px 0; font-size: 13px; color: var(--accent); text-transform: uppercase; letter-spacing: .04em; }
+
+  .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+  .field.full { grid-column: 1 / -1; }
+  label { font-size: 12px; color: var(--muted); font-weight: 600; }
+  input, select, textarea {
+    background: var(--bg); color: var(--text); border: 1px solid var(--border);
+    border-radius: 8px; padding: 8px 10px; font-size: 13px; font-family: inherit;
+  }
+  input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); }
+  textarea.code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; line-height: 1.5; }
+
+  .check-row { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: 13px; }
+  .check-row input[type="checkbox"] { width: 16px; height: 16px; }
+
+  .btn-row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+  .btn {
+    border: none; border-radius: 8px; padding: 9px 16px; font-size: 13px; font-weight: 600;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: opacity .15s;
+  }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn-primary { background: var(--accent); color: #082f49; }
+  .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
+  .btn-danger { background: var(--red); color: #fff; }
+  .btn-secondary { background: var(--card); color: var(--text); border: 1px solid var(--border); }
+  .btn-secondary:hover:not(:disabled) { border-color: var(--accent); }
+  .btn-sm { padding: 5px 10px; font-size: 12px; }
+
+  .hint { font-size: 12px; color: var(--muted); margin-top: 2px; line-height: 1.4; }
+  .desc-box {
+    background: var(--card); border-left: 3px solid var(--accent); padding: 10px 12px;
+    border-radius: 6px; font-size: 12.5px; color: #cbd5e1; margin-bottom: 12px;
+  }
+
+  pre.console {
+    background: #020617; color: #cbd5e1; border: 1px solid var(--border); border-radius: 10px;
+    padding: 14px; height: 520px; overflow-y: auto; font-size: 12px; line-height: 1.45;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; margin: 0; white-space: pre-wrap;
+  }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-size: 12px; text-transform: uppercase; background: rgba(15,23,42,.6); }
+  tr:hover td { background: rgba(56,189,248,.04); }
+
+  .badge { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+  .badge.pass { background: rgba(34,197,94,.16); color: #86efac; border: 1px solid #22c55e; }
+  .badge.fail { background: rgba(239,68,68,.16); color: #fca5a5; border: 1px solid #ef4444; }
+  .delta-good { color: #4ade80; font-weight: 600; }
+  .delta-bad { color: #f87171; font-weight: 600; }
+
+  .toast {
+    position: fixed; bottom: 20px; right: 20px; background: var(--card); border: 1px solid var(--accent);
+    color: var(--text); padding: 10px 16px; border-radius: 10px; font-size: 13px; display: none; z-index: 50;
+  }
+  .modal-backdrop {
+    position: fixed; inset: 0; background: rgba(2,6,23,.82); display: none; align-items: center;
+    justify-content: center; z-index: 40; padding: 24px;
+  }
+  .modal {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+    width: min(1200px, 96vw); height: 88vh; display: flex; flex-direction: column; overflow: hidden;
+  }
+  .modal-head {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 12px 16px; border-bottom: 1px solid var(--border);
+  }
+  .modal iframe { flex: 1; border: none; background: #0f172a; width: 100%; }
+  details { background: rgba(30,41,59,.45); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
+  details summary { cursor: pointer; font-size: 13px; font-weight: 600; color: #f8fafc; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand"><span class="dot"></span> PreviTrace Stress Suite</div>
+  <div style="display:flex; align-items:center; gap:12px;">
+    <span id="healthBadge" class="status-pill">Destino: sin verificar</span>
+    <span id="jobBadge" class="status-pill">Estado: inactivo</span>
+  </div>
+</header>
+
+<nav class="tabs">
+  <button class="active" data-tab="runner">Lanzar Prueba</button>
+  <button data-tab="results">Resultados y Reportes</button>
+  <button data-tab="compare">Comparador (A vs B)</button>
+  <button data-tab="config">Configuración y Credenciales</button>
+</nav>
+
+<main>
+  <!-- TAB 1: RUNNER -->
+  <section id="tab-runner" class="tab-panel active">
+    <div class="grid-2">
+      <div class="card">
+        <h2>Parámetros de Ejecución</h2>
+
+        <div class="form-grid">
+          <div class="field">
+            <label>Entorno</label>
+            <select id="runEnv"></select>
+          </div>
+          <div class="field">
+            <label>Perfil SLO</label>
+            <select id="runSlo"></select>
+          </div>
+          <div class="field full">
+            <label>URL Destino (opcional override)</label>
+            <div style="display:flex; gap:6px;">
+              <input id="runTargetUrl" style="flex:1;" placeholder="Usa URL del entorno" />
+              <button class="btn btn-secondary btn-sm" id="btnCheckHealth" type="button">Probar /health</button>
+            </div>
+          </div>
+          <div class="field full">
+            <label>Escenario (S01–S19)</label>
+            <select id="runScenario"></select>
+          </div>
+        </div>
+
+        <div id="scenarioDesc" class="desc-box">Selecciona un escenario para ver su descripción.</div>
+
+        <div class="form-grid">
+          <div class="field">
+            <label>Nivel de Carga</label>
+            <select id="runLevel"></select>
+          </div>
+          <div class="field">
+            <label>Target TPS (override)</label>
+            <input id="runTps" type="number" step="0.5" min="0.5" placeholder="Por defecto del nivel" />
+          </div>
+          <div class="field">
+            <label>Duración (segundos)</label>
+            <input id="runDuration" type="number" min="5" placeholder="Por defecto" />
+          </div>
+          <div class="field">
+            <label>Tasa de Fraude (0.0 – 1.0)</label>
+            <input id="runFraud" type="number" step="0.005" min="0" max="1" placeholder="Ej: 0.02" />
+          </div>
+          <div class="field">
+            <label>Workers Locust</label>
+            <input id="runWorkers" type="number" min="1" max="16" value="1" />
+          </div>
+          <div class="field">
+            <label>Tenants Activos</label>
+            <input id="runTenants" type="number" min="1" max="10" placeholder="Por defecto del mix" />
+          </div>
+          <div class="field">
+            <label>Nivel Inicial (stress_step)</label>
+            <select id="runLevelFrom"><option value="">—</option></select>
+          </div>
+          <div class="field">
+            <label>Nivel Final (stress_step)</label>
+            <select id="runLevelTo"><option value="">—</option></select>
+          </div>
+          <div class="field">
+            <label>Duración Escalón (s)</label>
+            <input id="runStepDur" type="number" min="10" placeholder="Ej: 60" />
+          </div>
+          <div class="field">
+            <label>Etiqueta (Tag)</label>
+            <input id="runTag" type="text" placeholder="Ej: pool16-w2" />
+          </div>
+        </div>
+
+        <details id="sutDetails">
+          <summary>Tuning del SUT local (--manage-sut)</summary>
+          <div style="margin-top:10px;">
+            <label class="check-row"><input type="checkbox" id="runManageSut" /> Lanzar y tunear PreviTrace localmente</label>
+            <div class="form-grid" style="margin-top:8px;">
+              <div class="field">
+                <label>Uvicorn Workers</label>
+                <input id="runSutWorkers" type="number" min="1" max="16" placeholder="1, 2, 4..." />
+              </div>
+              <div class="field">
+                <label>DB Pool max_size</label>
+                <input id="runSutPool" type="number" min="1" max="128" placeholder="8, 16, 32..." />
+              </div>
+              <div class="field">
+                <label>Velocity Backend</label>
+                <select id="runVelocity">
+                  <option value="">Por defecto</option>
+                  <option value="postgres">postgres</option>
+                  <option value="redis">redis (Valkey)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>ML Timeout (ms)</label>
+                <input id="runMlTimeout" type="number" step="0.5" placeholder="50.0" />
+              </div>
+            </div>
+          </div>
+        </details>
+
+        <details id="remoteDetails">
+          <summary>Guardas para Entorno Remoto (--allow-prod)</summary>
+          <div style="margin-top:10px;">
+            <label class="check-row"><input type="checkbox" id="runAllowProd" /> Autorizar ejecución contra host remoto (QA/Demo)</label>
+            <div class="field" style="margin-top:6px;">
+              <label>Confirmar Tenant UUID (--confirm-tenant)</label>
+              <input id="runConfirmTenant" type="text" placeholder="00000000-0000-0000-0000-000000000001" />
+            </div>
+          </div>
+        </details>
+
+        <div class="btn-row">
+          <button class="btn btn-primary" id="btnStartRun" type="button">▶ Ejecutar Prueba</button>
+          <button class="btn btn-danger" id="btnStopRun" type="button" disabled>■ Detener</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>
+          <span>Consola en Vivo</span>
+          <span id="runElapsed" class="hint"></span>
+        </h2>
+        <div id="runCmd" class="hint" style="margin-bottom:8px; word-break:break-all;"></div>
+        <pre id="liveLogs" class="console">Listo para ejecutar pruebas. Selecciona un escenario y presiona "▶ Ejecutar Prueba".</pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 2: RESULTS -->
+  <section id="tab-results" class="tab-panel">
+    <div class="card">
+      <h2>
+        <span>Historial de Ejecuciones</span>
+        <button class="btn btn-secondary btn-sm" id="btnRefreshResults" type="button">↻ Actualizar</button>
+      </h2>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>Run ID</th><th>Escenario</th><th>Destino / Tag</th><th>Reqs</th>
+              <th>TPS</th><th>p95 (ms)</th><th>p99 (ms)</th><th>Err / 429</th><th>Estado</th><th>Acciones</th>
+            </tr>
+          </thead>
+          <tbody id="resultsBody">
+            <tr><td colspan="10" class="hint">Cargando resultados...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 3: COMPARE -->
+  <section id="tab-compare" class="tab-panel">
+    <div class="card">
+      <h2>Comparar Dos Ejecuciones (Regresión / Tuning)</h2>
+      <div class="form-grid" style="max-width:760px;">
+        <div class="field">
+          <label>Línea Base (A)</label>
+          <select id="cmpBase"></select>
+        </div>
+        <div class="field">
+          <label>Candidato (B)</label>
+          <select id="cmpCand"></select>
+        </div>
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-primary" id="btnCompare" type="button">Comparar</button>
+      </div>
+      <div id="compareOutput" style="margin-top:16px;"></div>
+    </div>
+  </section>
+
+  <!-- TAB 4: CONFIG & CREDENTIALS -->
+  <section id="tab-config" class="tab-panel">
+    <div class="grid-2">
+      <div>
+        <div class="card">
+          <h2>Credenciales Remotas (.env)</h2>
+          <p class="hint">Se guardan en <code>.env</code> (ignorado en git). Nunca se exponen en archivos de configuración.</p>
+          <div class="field">
+            <label>DEMO_TENANT_ID</label>
+            <input id="credTenant" type="text" placeholder="00000000-0000-0000-0000-000000000001" />
+          </div>
+          <div class="field">
+            <label>DEMO_API_KEY <span id="credMask" class="hint"></span></label>
+            <input id="credKey" type="password" placeholder="Dejar vacío para conservar la actual" />
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="btnSaveCreds" type="button">Guardar Credenciales</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Sembrar Entorno Local (Seeder QA)</h2>
+          <p class="hint">Crea tenants QA, usuarios Maker-Checker, API keys M2M, reglas multicanal y warmup histórico en PostgreSQL local.</p>
+          <div class="form-grid">
+            <div class="field">
+              <label>Número de Tenants</label>
+              <input id="seedTenants" type="number" min="1" max="10" value="3" />
+            </div>
+            <div class="field">
+              <label>Eventos Históricos / Tenant</label>
+              <input id="seedHistory" type="number" min="0" max="50000" value="2000" />
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-secondary" id="btnSeedLocal" type="button">Ejecutar Seeder Local</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>
+          <span>Editor YAML de Configuración</span>
+          <div style="display:flex; gap:8px; align-items:center;">
+            <select id="cfgFileSelect"></select>
+            <button class="btn btn-primary btn-sm" id="btnSaveYaml" type="button">Guardar YAML</button>
+          </div>
+        </h2>
+        <textarea id="cfgEditor" class="code" rows="26" style="width:100%;"></textarea>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- HTML Report Modal -->
+<div id="reportModal" class="modal-backdrop">
+  <div class="modal">
+    <div class="modal-head">
+      <strong id="modalTitle">Reporte HTML</strong>
+      <div style="display:flex; gap:8px;">
+        <a id="modalNewTab" class="btn btn-secondary btn-sm" target="_blank" style="text-decoration:none;">Abrir en nueva pestaña</a>
+        <button class="btn btn-danger btn-sm" id="btnCloseModal" type="button">Cerrar</button>
+      </div>
+    </div>
+    <iframe id="reportFrame"></iframe>
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let catalog = null;
+let resultsCache = [];
+let pollTimer = null;
+
+function showToast(msg, isError = false) {
+  const el = $("toast");
+  el.textContent = msg;
+  el.style.borderColor = isError ? "#ef4444" : "#38bdf8";
+  el.style.display = "block";
+  clearTimeout(el._timer);
+  el._timer = setTimeout(() => { el.style.display = "none"; }, isError ? 7000 : 3500);
+}
+
+// Tabs
+document.querySelectorAll("nav.tabs button").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll("nav.tabs button").forEach(b => b.classList.remove("active"));
+    document.querySelectorAll(".tab-panel").forEach(p => p.classList.remove("active"));
+    btn.classList.add("active");
+    $("tab-" + btn.dataset.tab).classList.add("active");
+    if (btn.dataset.tab === "results" || btn.dataset.tab === "compare") loadResults();
+  });
+});
+
+async function api(url, opts = {}) {
+  const res = await fetch(url, opts);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    let msg = `HTTP ${res.status}`;
+    if (typeof data.detail === "string") {
+      msg = data.detail;
+    } else if (Array.isArray(data.detail)) {
+      msg = data.detail.map(e => {
+        const field = Array.isArray(e.loc) ? e.loc.filter(p => p !== "body").join(".") : "";
+        return field ? `${field}: ${e.msg}` : (e.msg || JSON.stringify(e));
+      }).join(" | ");
+    } else if (data.detail) {
+      msg = JSON.stringify(data.detail);
+    }
+    throw new Error(msg);
+  }
+  return data;
+}
+
+async function loadCatalog() {
+  catalog = await api("/api/catalog");
+
+  // Environments
+  const envSel = $("runEnv");
+  envSel.innerHTML = Object.keys(catalog.environments).map(k =>
+    `<option value="${k}">${k} (${catalog.environments[k].target_url})</option>`
+  ).join("");
+
+  // SLOs
+  $("runSlo").innerHTML = `<option value="">Por defecto del escenario</option>` +
+    Object.keys(catalog.slos).map(k => `<option value="${k}">${k}</option>`).join("");
+
+  // Levels
+  const lvlOpts = Object.entries(catalog.levels).map(([k, v]) =>
+    `<option value="${k}">${k} — ${v.name} (${v.target_tps} TPS)</option>`
+  ).join("");
+  $("runLevel").innerHTML = `<option value="">Por defecto del escenario</option>` + lvlOpts;
+  $("runLevelFrom").innerHTML = `<option value="">—</option>` + lvlOpts;
+  $("runLevelTo").innerHTML = `<option value="">—</option>` + lvlOpts;
+
+  // Scenarios
+  $("runScenario").innerHTML = Object.entries(catalog.scenarios).map(([k, sc]) =>
+    `<option value="${sc.id}">${sc.id} — ${sc.name} [${sc.shape}]</option>`
+  ).join("");
+
+  // Credentials
+  const cs = catalog.credentials_status;
+  $("credTenant").value = cs.demo_tenant_id || "";
+  $("credMask").textContent = cs.has_demo_key ? `(actual: ${cs.demo_api_key_masked})` : "(no configurada)";
+
+  onEnvChange();
+  onScenarioChange();
+}
+
+function onEnvChange() {
+  if (!catalog) return;
+  const envKey = $("runEnv").value;
+  const envCfg = catalog.environments[envKey];
+  $("runTargetUrl").placeholder = envCfg.target_url;
+  const isRemote = !envCfg.target_url.includes("127.0.0.1") && !envCfg.target_url.includes("localhost");
+  $("runAllowProd").checked = isRemote;
+  if (isRemote && catalog.credentials_status.demo_tenant_id) {
+    $("runConfirmTenant").value = catalog.credentials_status.demo_tenant_id;
+    $("remoteDetails").open = true;
+    $("runScenario").value = "S18";
+    onScenarioChange();
+  } else {
+    $("remoteDetails").open = false;
+  }
+}
+
+function onScenarioChange() {
+  if (!catalog) return;
+  const scId = $("runScenario").value;
+  const sc = Object.values(catalog.scenarios).find(s => s.id === scId);
+  if (!sc) return;
+  const lvl = catalog.levels[sc.level];
+  $("scenarioDesc").innerHTML =
+    `<strong>${sc.id}: ${sc.name}</strong><br/>${sc.description}<br/>` +
+    `<span class="hint">Mix: <code>${sc.mix}</code> | Shape: <code>${sc.shape}</code> | Nivel base: <code>${sc.level} (${lvl ? lvl.target_tps : '?'} TPS)</code> | SLO: <code>${sc.slo_profile}</code></span>`;
+}
+
+$("runEnv").addEventListener("change", onEnvChange);
+$("runScenario").addEventListener("change", onScenarioChange);
+
+$("btnCheckHealth").addEventListener("click", async () => {
+  const envCfg = catalog.environments[$("runEnv").value];
+  const url = $("runTargetUrl").value.trim() || envCfg.target_url;
+  $("healthBadge").textContent = "Verificando...";
+  try {
+    const r = await api(`/api/health-check?target_url=${encodeURIComponent(url)}`);
+    if (r.ok) {
+      $("healthBadge").className = "status-pill finished";
+      $("healthBadge").textContent = `OK ${url} (${r.latency_ms} ms)`;
+      showToast(`Conexión exitosa a ${url} (${r.latency_ms} ms)`);
+    } else {
+      $("healthBadge").className = "status-pill failed";
+      $("healthBadge").textContent = `Error: ${r.error || 'HTTP ' + r.status_code}`;
+      showToast(`Fallo de conexión: ${r.error || r.status_code}`, true);
+    }
+  } catch (e) {
+    showToast(e.message, true);
+  }
+});
+
+$("btnStartRun").addEventListener("click", async () => {
+  const num = (id) => { const v = $(id).value.trim(); return v === "" ? null : Number(v); };
+  const str = (id) => { const v = $(id).value.trim(); return v === "" ? null : v; };
+  const payload = {
+    scenario: $("runScenario").value,
+    env: $("runEnv").value,
+    level: str("runLevel"),
+    level_from: str("runLevelFrom"),
+    level_to: str("runLevelTo"),
+    tps: num("runTps"),
+    duration: num("runDuration"),
+    step_duration: num("runStepDur"),
+    fraud_ratio: num("runFraud"),
+    tenants: num("runTenants"),
+    workers: num("runWorkers") || 1,
+    slo_profile: str("runSlo"),
+    manage_sut: $("runManageSut").checked,
+    sut_workers: num("runSutWorkers"),
+    sut_pool: num("runSutPool"),
+    velocity_backend: str("runVelocity"),
+    ml_timeout_ms: num("runMlTimeout"),
+    tag: $("runTag").value.trim(),
+    allow_prod: $("runAllowProd").checked,
+    confirm_tenant: str("runConfirmTenant"),
+    target_url_override: str("runTargetUrl"),
+  };
+  try {
+    await api("/api/runs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    showToast("Prueba iniciada");
+    pollActive();
+  } catch (e) {
+    showToast(e.message, true);
+  }
+});
+
+$("btnStopRun").addEventListener("click", async () => {
+  await api("/api/runs/stop", { method: "POST" });
+  showToast("Señal de detención enviada");
+});
+
+let lastStatus = "idle";
+async function pollActive() {
+  try {
+    const snap = await api("/api/runs/active");
+    const badge = $("jobBadge");
+    badge.className = "status-pill " + snap.status;
+    badge.textContent = `Estado: ${snap.status}${snap.elapsed_s ? ' (' + snap.elapsed_s + 's)' : ''}`;
+    $("runElapsed").textContent = snap.elapsed_s ? `Transcurrido: ${snap.elapsed_s}s` : "";
+    $("runCmd").textContent = snap.command || "";
+
+    const isRunning = snap.status === "running";
+    $("btnStartRun").disabled = isRunning;
+    $("btnStopRun").disabled = !isRunning;
+
+    if (snap.logs && snap.logs.length > 0) {
+      const el = $("liveLogs");
+      const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+      el.textContent = snap.logs.join("\n");
+      if (atBottom) el.scrollTop = el.scrollHeight;
+    }
+
+    if (lastStatus === "running" && !isRunning) {
+      loadResults();
+      showToast(snap.status === "finished" ? "Ejecución completada" : `Ejecución terminada (${snap.status})`, snap.status === "failed");
+    }
+    lastStatus = snap.status;
+  } catch (_) {}
+}
+
+async function loadResults() {
+  resultsCache = await api("/api/results");
+  const tbody = $("resultsBody");
+  if (!resultsCache.length) {
+    tbody.innerHTML = `<tr><td colspan="10" class="hint">Aún no hay ejecuciones registradas en results/.</td></tr>`;
+  } else {
+    tbody.innerHTML = resultsCache.map(r => {
+      const agg = r.aggregate || {};
+      const gm = r.global_metrics || {};
+      const st = r.overall_passed ? '<span class="badge pass">PASS</span>' : '<span class="badge fail">FAIL</span>';
+      const target = (r.sut && r.sut.target_url) ? r.sut.target_url.replace(/^https?:\/\//, "") : "";
+      return `<tr>
+        <td><code>${r.run_id}</code></td>
+        <td><strong>${r.scenario.id || ""}</strong> ${r.scenario.name || ""}</td>
+        <td><span class="hint">${target}${r.tag ? ' · ' + r.tag : ''}</span></td>
+        <td>${agg.requests ?? 0}</td>
+        <td><strong>${agg.rps ?? 0}</strong></td>
+        <td>${agg.p95_ms ?? 0}</td>
+        <td>${agg.p99_ms ?? 0}</td>
+        <td>${agg.failures ?? 0} / ${gm.http_429_count ?? 0}</td>
+        <td>${st}</td>
+        <td>
+          ${r.has_html_report ? `<button class="btn btn-secondary btn-sm" onclick="openReport('${r.run_id}')">Ver Reporte</button>` : ""}
+        </td>
+      </tr>`;
+    }).join("");
+  }
+
+  // Populate compare selects
+  const opts = resultsCache.map(r => `<option value="${r.run_id}">${r.run_id} (${r.overall_status} · ${r.aggregate.rps ?? 0} TPS)</option>`).join("");
+  $("cmpBase").innerHTML = opts;
+  $("cmpCand").innerHTML = opts;
+  if (resultsCache.length > 1) $("cmpBase").selectedIndex = 1;
+}
+
+window.openReport = function(runId) {
+  const url = `/api/results/${encodeURIComponent(runId)}/report`;
+  $("modalTitle").textContent = `Reporte — ${runId}`;
+  $("modalNewTab").href = url;
+  $("reportFrame").src = url;
+  $("reportModal").style.display = "flex";
+};
+$("btnCloseModal").addEventListener("click", () => {
+  $("reportModal").style.display = "none";
+  $("reportFrame").src = "about:blank";
+});
+$("btnRefreshResults").addEventListener("click", loadResults);
+
+$("btnCompare").addEventListener("click", async () => {
+  const base = $("cmpBase").value;
+  const cand = $("cmpCand").value;
+  if (!base || !cand) return;
+  try {
+    const diff = await api(`/api/compare?baseline=${encodeURIComponent(base)}&candidate=${encodeURIComponent(cand)}`);
+    const a = diff.aggregate_diff;
+    const rows = diff.channels.map(c => {
+      const cls = c.delta_p99_ms <= 0 ? "delta-good" : "delta-bad";
+      return `<tr>
+        <td><code>${c.channel}</code></td>
+        <td>${c.base_rps}</td><td>${c.cand_rps}</td>
+        <td>${c.base_p99_ms} ms</td><td>${c.cand_p99_ms} ms</td>
+        <td class="${cls}">${c.delta_p99_ms > 0 ? "+" : ""}${c.delta_p99_ms} ms (${c.delta_p99_pct > 0 ? "+" : ""}${c.delta_p99_pct}%)</td>
+      </tr>`;
+    }).join("");
+    $("compareOutput").innerHTML = `
+      <div class="desc-box">
+        <strong>Global TPS:</strong> ${a.base_rps} → ${a.cand_rps} (Δ ${a.delta_rps >= 0 ? "+" : ""}${a.delta_rps}) |
+        <strong>Global p99:</strong> ${a.base_p99_ms} ms → ${a.cand_p99_ms} ms (Δ ${a.delta_p99_ms >= 0 ? "+" : ""}${a.delta_p99_ms} ms)
+      </div>
+      <table>
+        <thead><tr><th>Canal</th><th>Base RPS</th><th>Cand RPS</th><th>Base p99</th><th>Cand p99</th><th>Delta p99</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>`;
+  } catch (e) {
+    showToast(e.message, true);
+  }
+});
+
+// Config YAML editor
+async function loadConfigList() {
+  const files = await api("/api/configs");
+  $("cfgFileSelect").innerHTML = files.map(f => `<option value="${f}">${f}</option>`).join("");
+  if (files.length) loadConfigFile(files[0]);
+}
+
+async function loadConfigFile(rel) {
+  const data = await api(`/api/configs/${encodeURIComponent(rel)}`);
+  $("cfgEditor").value = data.content;
+}
+$("cfgFileSelect").addEventListener("change", () => loadConfigFile($("cfgFileSelect").value));
+
+$("btnSaveYaml").addEventListener("click", async () => {
+  const rel = $("cfgFileSelect").value;
+  try {
+    await api(`/api/configs/${encodeURIComponent(rel)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ content: $("cfgEditor").value }),
+    });
+    showToast(`Guardado ${rel}`);
+    loadCatalog();
+  } catch (e) {
+    showToast(e.message, true);
+  }
+});
+
+$("btnSaveCreds").addEventListener("click", async () => {
+  try {
+    const res = await api("/api/credentials", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        demo_tenant_id: $("credTenant").value.trim(),
+        demo_api_key: $("credKey").value.trim() || null,
+      }),
+    });
+    $("credKey").value = "";
+    $("credMask").textContent = res.demo_api_key_masked ? `(actual: ${res.demo_api_key_masked})` : "";
+    showToast("Credenciales guardadas en .env");
+    loadCatalog();
+  } catch (e) {
+    showToast(e.message, true);
+  }
+});
+
+$("btnSeedLocal").addEventListener("click", async () => {
+  try {
+    await api("/api/seed", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        env: "local",
+        tenants: Number($("seedTenants").value) || 3,
+        history_events: Number($("seedHistory").value) || 2000,
+      }),
+    });
+    // Switch to runner tab so user sees live seeder logs
+    document.querySelector('nav.tabs button[data-tab="runner"]').click();
+    showToast("Seeder iniciado (mira la consola en vivo)");
+    pollActive();
+  } catch (e) {
+    showToast(e.message, true);
+  }
+});
+
+(async function init() {
+  await loadCatalog();
+  await loadResults();
+  await loadConfigList();
+  pollActive();
+  pollTimer = setInterval(pollActive, 1500);
+})();
+</script>
+</body>
+</html>

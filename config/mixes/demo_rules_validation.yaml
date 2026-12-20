@@ -1,0 +1,30 @@
+name: demo_rules_validation
+description: "Mix enfocado en validar Escenarios A (ECOM >=1500), B (A2A >=5000), C (Cross-Border Z-Score) y D (Señales nativas)"
+actors:
+  card_authorizer:
+    weight: 60
+    channels: {pos: 0.15, ecom: 0.85}
+    edge_tokenize_ratio: 0.15
+    idempotency_replay_ratio: 0.05
+  atm_network:
+    weight: 0
+  digital_banking:
+    weight: 35
+    flow: {login: 0.20, transfer: 0.80, device_change: 0.0, sensitive_change: 0.0}
+    verify_beneficiary_ratio: 0.50
+  core_cdc:
+    weight: 5
+    duplicate_ratio: 0.10
+  onboarding:
+    weight: 0
+  backoffice:
+    weight: 0
+fraud:
+  global_ratio: 0.45
+  patterns: [ecom_high_value, a2a_high_value_mule, cross_border_zscore, native_signals_attack]
+population:
+  customers: 1000
+  seed: 2026
+tenants:
+  count: 1
+  distribution: uniform

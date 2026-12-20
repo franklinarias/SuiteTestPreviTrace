@@ -1,0 +1,100 @@
+# Catálogo parametrizable de patrones de fraude inyectados durante las pruebas.
+patterns:
+  card_testing:
+    description: "Ráfaga de micro-autorizaciones ECOM ($1-$5) con el mismo pan_token"
+    weight: 25
+    burst_count_min: 6
+    burst_count_max: 15
+    amount_min: 1.00
+    amount_max: 5.00
+    vaa_min: 80
+    vaa_max: 96
+    expected_actions: ["CHALLENGE", "REVIEW", "BLOCK"]
+
+  atm_pin_bruteforce:
+    description: "3 intentos atm_pin_fail seguidos de retiro ATM (activa future_correlation_jobs)"
+    weight: 20
+    pin_fail_count: 3
+    withdrawal_amount_min: 300.00
+    withdrawal_amount_max: 1500.00
+    delay_before_withdrawal_s: 1.5
+    expected_actions: ["REVIEW", "BLOCK", "CHALLENGE"]
+
+  ato_transfer:
+    description: "Login desde emulador/dispositivo nuevo -> device_change -> sensitive_data_change -> A2A alto monto"
+    weight: 20
+    amount_min: 5200.00
+    amount_max: 14500.00
+    device_risk: 0.95
+    vaa_min: 85
+    vaa_max: 98
+    expected_actions: ["BLOCK", "REVIEW"]
+
+  mule_ring:
+    description: "Múltiples cuentas transfiriendo al mismo beneficiario mula desde dispositivo compartido"
+    weight: 15
+    ring_size: 5
+    amount_min: 1800.00
+    amount_max: 6500.00
+    expected_actions: ["REVIEW", "BLOCK"]
+
+  velocity_burst:
+    description: "Cliente generando ráfaga rápida de transacciones de alto monto"
+    weight: 10
+    burst_count: 8
+    amount_min: 1600.00
+    amount_max: 4200.00
+    vaa_min: 82
+    vaa_max: 95
+    expected_actions: ["REVIEW", "BLOCK", "CHALLENGE"]
+
+  high_risk_mcc_and_ip:
+    description: "Transacción ECOM con MCC de alto riesgo (7995/6051) e IP en lista bloqueada"
+    weight: 10
+    amount_min: 1800.00
+    amount_max: 5000.00
+    mccs: ["7995", "6051", "5967"]
+    blocked_ips: ["198.51.100.42", "203.0.113.77", "198.51.100.66"]
+    expected_actions: ["BLOCK", "REVIEW"]
+
+  # --- Patrones alineados exactamente a las reglas reales desplegadas en demo.previtrace.com ---
+  ecom_high_value:
+    description: "Escenario A: ECOM >= $1500 USD (dispara qa_ecom_card_rules -> REVIEW, + control negativo < $1500)"
+    weight: 30
+    amount_min: 1550.00
+    amount_max: 4500.00
+    control_amount_min: 45.00
+    control_amount_max: 250.00
+    mcc: "5944"
+    country_code: "US"
+    ip_address: "198.51.100.42"
+    expected_actions: ["REVIEW", "BLOCK"]
+
+  a2a_high_value_mule:
+    description: "Escenario B: A2A mobile_app >= $5000 USD hacia DEMO-MULE-9900 (dispara qa_mobile_a2a_rules -> BLOCK)"
+    weight: 25
+    amount_min: 5200.00
+    amount_max: 12000.00
+    beneficiary_account: "DEMO-MULE-9900"
+    beneficiary_name: "Cuenta Mula Demo"
+    beneficiary_bank_code: "001"
+    ip_address: "203.0.113.77"
+    expected_actions: ["BLOCK", "REVIEW"]
+
+  cross_border_zscore:
+    description: "Escenario C: Warmup con varianza ($40/$55/$70) + ECOM internacional (US) >= $2000 (cross_border_high_amount_block)"
+    weight: 20
+    warmup_amounts: [40.00, 55.00, 70.00]
+    attack_amount_min: 1800.00
+    attack_amount_max: 3500.00
+    country_code: "US"
+    expected_actions: ["BLOCK", "REVIEW"]
+
+  native_signals_attack:
+    description: "Escenario D: Sesión emulador/rooted (/v1/telemetry/sessions) + MCC alto riesgo + IP bloqueada"
+    weight: 25
+    amount_min: 1650.00
+    amount_max: 4800.00
+    mccs: ["7995", "6051"]
+    blocked_ips: ["198.51.100.42", "203.0.113.77"]
+    expected_actions: ["REVIEW", "BLOCK", "CHALLENGE"]

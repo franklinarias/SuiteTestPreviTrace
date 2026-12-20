@@ -1,0 +1,32 @@
+name: quincena
+description: "Días 15 y 30: fuerte aumento de transferencias A2A, verificación SBP y retiros ATM"
+actors:
+  card_authorizer:
+    weight: 35
+    channels: {pos: 0.70, ecom: 0.30}
+    edge_tokenize_ratio: 0.15
+    idempotency_replay_ratio: 0.03
+  atm_network:
+    weight: 20
+    pin_fail_ratio: 0.06
+  digital_banking:
+    weight: 35
+    flow: {login: 0.30, transfer: 0.55, device_change: 0.08, sensitive_change: 0.07}
+    verify_beneficiary_ratio: 0.95
+  core_cdc:
+    weight: 7
+    duplicate_ratio: 0.05
+  onboarding:
+    weight: 1
+  backoffice:
+    weight: 2
+    think_time_s: [2.0, 5.0]
+fraud:
+  global_ratio: 0.02
+  patterns: [ato_transfer, mule_ring, atm_pin_bruteforce, velocity_burst]
+population:
+  customers: 80000
+  seed: 1530
+tenants:
+  count: 1
+  distribution: uniform

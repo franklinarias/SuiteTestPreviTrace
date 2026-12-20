@@ -1,0 +1,14 @@
+name: local
+target_url: "http://127.0.0.1:8000"
+slo_profile: "strict"
+allow_sut_tuning: true
+allow_chaos: true
+monitor_docker: true
+docker_containers:
+  - previtrace-postgres
+  - previtrace-redis
+  - previtrace-api
+  - previtrace-workers
+pg_dsn: "postgresql://previtrace_admin:previtrace_admin_dev_only@localhost:5439/previtrace"
+pg_app_dsn: "postgresql://previtrace_app:previtrace_app_dev_only@localhost:5439/previtrace"
+previtrace_repo: "/home/franklin/PycharmProjects/PreviTrace"

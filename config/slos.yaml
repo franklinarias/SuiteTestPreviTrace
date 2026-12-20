@@ -1,0 +1,107 @@
+# Presupuestos de latencia (SLOs) tomados de docs/TDD.md §2.1 de PreviTrace.
+# Perfiles disponibles: strict (producción), pilot (piloto controlado), dev (local)
+profiles:
+  strict:
+    max_degraded_ratio: 0.01
+    max_5xx_count: 0
+    max_pgmq_age_recovery_s: 30.0
+    max_recall_drop_pct: 2.0
+    channels:
+      "evaluate[pos]":
+        p95_ms: 60.0
+        p99_ms: 100.0
+        max_error_rate: 0.001
+      "evaluate[pos_edge]":
+        p95_ms: 70.0
+        p99_ms: 120.0
+        max_error_rate: 0.001
+      "evaluate[ecom]":
+        p95_ms: 150.0
+        p99_ms: 250.0
+        max_error_rate: 0.001
+      "evaluate[ecom_edge]":
+        p95_ms: 160.0
+        p99_ms: 260.0
+        max_error_rate: 0.001
+      "evaluate[atm]":
+        p95_ms: 150.0
+        p99_ms: 250.0
+        max_error_rate: 0.001
+      "evaluate[login]":
+        p95_ms: 300.0
+        p99_ms: 500.0
+        max_error_rate: 0.001
+      "evaluate[a2a]":
+        p95_ms: 600.0
+        p99_ms: 1000.0
+        max_error_rate: 0.001
+      "verify_beneficiary":
+        p95_ms: 400.0
+        p99_ms: 800.0
+        max_error_rate: 0.001
+      "telemetry_session":
+        p95_ms: 250.0
+        p99_ms: 500.0
+        max_error_rate: 0.005
+      "evaluate[onboarding]":
+        p95_ms: 1200.0
+        p99_ms: 2000.0
+        max_error_rate: 0.005
+      "ingest_async[cdc]":
+        p95_ms: 600.0
+        p99_ms: 1000.0
+        max_error_rate: 0.005
+      "backoffice[alerts]":
+        p95_ms: 800.0
+        p99_ms: 2000.0
+        max_error_rate: 0.01
+      "backoffice[graph]":
+        p95_ms: 800.0
+        p99_ms: 2000.0
+        max_error_rate: 0.01
+      "e2e_alert_latency":
+        p95_ms: 10000.0
+        p99_ms: 15000.0
+        max_error_rate: 0.01
+
+  pilot:
+    max_degraded_ratio: 0.02
+    max_5xx_count: 5
+    max_pgmq_age_recovery_s: 60.0
+    max_recall_drop_pct: 5.0
+    channels:
+      "evaluate[pos]":        {p95_ms: 100.0, p99_ms: 180.0, max_error_rate: 0.005}
+      "evaluate[pos_edge]":   {p95_ms: 120.0, p99_ms: 200.0, max_error_rate: 0.005}
+      "evaluate[ecom]":       {p95_ms: 200.0, p99_ms: 350.0, max_error_rate: 0.005}
+      "evaluate[ecom_edge]":  {p95_ms: 220.0, p99_ms: 380.0, max_error_rate: 0.005}
+      "evaluate[atm]":        {p95_ms: 200.0, p99_ms: 350.0, max_error_rate: 0.005}
+      "evaluate[login]":      {p95_ms: 350.0, p99_ms: 600.0, max_error_rate: 0.005}
+      "evaluate[a2a]":        {p95_ms: 700.0, p99_ms: 1200.0, max_error_rate: 0.005}
+      "verify_beneficiary":   {p95_ms: 500.0, p99_ms: 900.0, max_error_rate: 0.005}
+      "telemetry_session":    {p95_ms: 300.0, p99_ms: 600.0, max_error_rate: 0.01}
+      "evaluate[onboarding]": {p95_ms: 1500.0, p99_ms: 2500.0, max_error_rate: 0.01}
+      "ingest_async[cdc]":    {p95_ms: 800.0, p99_ms: 1500.0, max_error_rate: 0.01}
+      "backoffice[alerts]":   {p95_ms: 1000.0, p99_ms: 2500.0, max_error_rate: 0.02}
+      "backoffice[graph]":    {p95_ms: 1000.0, p99_ms: 2500.0, max_error_rate: 0.02}
+      "e2e_alert_latency":    {p95_ms: 15000.0, p99_ms: 25000.0, max_error_rate: 0.05}
+
+  dev:
+    max_degraded_ratio: 0.05
+    max_5xx_count: 10
+    max_pgmq_age_recovery_s: 90.0
+    max_recall_drop_pct: 10.0
+    channels:
+      "evaluate[pos]":        {p95_ms: 200.0, p99_ms: 400.0, max_error_rate: 0.01}
+      "evaluate[pos_edge]":   {p95_ms: 220.0, p99_ms: 450.0, max_error_rate: 0.01}
+      "evaluate[ecom]":       {p95_ms: 300.0, p99_ms: 500.0, max_error_rate: 0.01}
+      "evaluate[ecom_edge]":  {p95_ms: 320.0, p99_ms: 550.0, max_error_rate: 0.01}
+      "evaluate[atm]":        {p95_ms: 300.0, p99_ms: 500.0, max_error_rate: 0.01}
+      "evaluate[login]":      {p95_ms: 500.0, p99_ms: 800.0, max_error_rate: 0.01}
+      "evaluate[a2a]":        {p95_ms: 1000.0, p99_ms: 1800.0, max_error_rate: 0.01}
+      "verify_beneficiary":   {p95_ms: 600.0, p99_ms: 1200.0, max_error_rate: 0.01}
+      "telemetry_session":    {p95_ms: 400.0, p99_ms: 800.0, max_error_rate: 0.02}
+      "evaluate[onboarding]": {p95_ms: 2000.0, p99_ms: 3000.0, max_error_rate: 0.02}
+      "ingest_async[cdc]":    {p95_ms: 1000.0, p99_ms: 2000.0, max_error_rate: 0.02}
+      "backoffice[alerts]":   {p95_ms: 1500.0, p99_ms: 3000.0, max_error_rate: 0.02}
+      "backoffice[graph]":    {p95_ms: 1500.0, p99_ms: 3000.0, max_error_rate: 0.02}
+      "e2e_alert_latency":    {p95_ms: 20000.0, p99_ms: 30000.0, max_error_rate: 0.05}

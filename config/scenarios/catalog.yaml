@@ -1,0 +1,276 @@
+# Catálogo de 17 escenarios de estrés y pruebas de capacidad para PreviTrace.
+# Todos los parámetros pueden sobrescribirse vía CLI (`stressctl run --scenario S05 ...`).
+scenarios:
+  S01_smoke:
+    id: S01
+    name: "Smoke de integración"
+    description: "Verifica conectividad, autenticación M2M/JWT y todos los endpoints con carga mínima"
+    mix: retail_normal
+    shape: smoke
+    level: L0
+    duration_s: 45
+    slo_profile: dev
+    validate: [idempotency, data_integrity]
+
+  S02_endpoint_baseline:
+    id: S02
+    name: "Línea base por endpoint"
+    description: "Latencia aislada a carga moderada (L2 = 15 TPS)"
+    mix: retail_normal
+    shape: load
+    level: L2
+    ramp_up_s: 20
+    duration_s: 120
+    slo_profile: strict
+    validate: [idempotency, data_integrity]
+
+  S03_nominal_load:
+    id: S03
+    name: "Carga nominal bancaria"
+    description: "Día normal bancario (L2 = 15 TPS) sostenido"
+    mix: retail_normal
+    shape: load
+    level: L2
+    ramp_up_s: 30
+    duration_s: 300
+    slo_profile: strict
+    validate: [idempotency, detection, data_integrity]
+
+  S04_peak_target:
+    id: S04
+    name: "Hora pico objetivo (30 TPS)"
+    description: "Meta pico de negocio del banco (L3 = 30 TPS) con SLO estricto"
+    mix: retail_normal
+    shape: load
+    level: L3
+    ramp_up_s: 45
+    duration_s: 600
+    slo_profile: strict
+    validate: [idempotency, detection, data_integrity]
+
+  S05_stress_step:
+    id: S05
+    name: "Escalera de estrés (L1 -> L6)"
+    description: "Sube progresivamente de 5 TPS a 250 TPS en escalones para ubicar el límite de SLO"
+    mix: retail_normal
+    shape: stress_step
+    level_from: L1
+    level_to: L6
+    step_duration_s: 120
+    slo_profile: strict
+    validate: [idempotency, detection, data_integrity]
+
+  S06_breakpoint:
+    id: S06
+    name: "Breakpoint (TPS máximo sostenible)"
+    description: "Rampa continua hasta que p99 > 2x SLO o error_rate > 5%, con parada automática"
+    mix: retail_normal
+    shape: breakpoint
+    start_tps: 10.0
+    step_tps: 10.0
+    step_duration_s: 45
+    max_tps: 500.0
+    stop_error_rate: 0.05
+    stop_p99_ms: 1500.0
+    slo_profile: strict
+    validate: [data_integrity]
+
+  S07_quincena:
+    id: S07
+    name: "Quincena (curva diurna)"
+    description: "Transferencias A2A + verificación SBP + ATM siguiendo curva horaria comprimida"
+    mix: quincena
+    shape: diurnal
+    level: L4
+    duration_s: 600
+    slo_profile: strict
+    validate: [idempotency, detection, data_integrity]
+
+  S08_black_friday:
+    id: S08
+    name: "Black Friday (spike x5)"
+    description: "Base 25 TPS -> pico súbito a 125 TPS en 10s -> recuperación y drenaje de colas"
+    mix: black_friday
+    shape: spike
+    base_tps: 25.0
+    spike_multiplier: 5.0
+    base_duration_s: 90
+    spike_duration_s: 90
+    recovery_duration_s: 120
+    slo_profile: pilot
+    validate: [idempotency, detection, data_integrity]
+
+  S09_coordinated_attack:
+    id: S09
+    name: "Ataque coordinado (20% fraude)"
+    description: "Estrés sobre motor de reglas, generación de alertas y workers async con alto fraude"
+    mix: ataque_masivo
+    shape: load
+    level: L4
+    ramp_up_s: 30
+    duration_s: 300
+    slo_profile: pilot
+    validate: [detection, data_integrity]
+
+  S10_cdc_storm:
+    id: S10
+    name: "Tormenta CDC (idempotencia + colas)"
+    description: "Core bancario reenviando eventos en ráfaga con 20% duplicados"
+    mix: cdc_backfill
+    shape: load
+    level: L5
+    ramp_up_s: 20
+    duration_s: 240
+    slo_profile: pilot
+    validate: [idempotency, data_integrity]
+
+  S11_soak:
+    id: S11
+    name: "Resistencia (Soak 4h)"
+    description: "Carga sostenida en meta pico (30 TPS) para detectar fugas de memoria, locks y drift de CAGGs"
+    mix: retail_normal
+    shape: soak
+    level: L3
+    ramp_up_s: 60
+    duration_s: 14400
+    slo_profile: strict
+    validate: [idempotency, detection, data_integrity]
+
+  S12_noisy_neighbor:
+    id: S12
+    name: "Vecino ruidoso (multi-tenant)"
+    description: "3 tenants: uno genera 80% de carga; valida aislamiento RLS y latencia de los demás"
+    mix: multi_tenant_noisy
+    shape: load
+    level: L4
+    ramp_up_s: 30
+    duration_s: 300
+    slo_profile: pilot
+    validate: [tenant_isolation, idempotency, data_integrity]
+
+  S13_backoffice_under_fire:
+    id: S13
+    name: "Back-office bajo fuego"
+    description: "Ruta caliente a 30+ TPS mientras analistas consultan alertas y grafos 3-hops"
+    mix: retail_normal
+    shape: load
+    level: L4
+    ramp_up_s: 30
+    duration_s: 300
+    override_actors:
+      backoffice: {weight: 20, think_time_s: [0.5, 2.0]}
+    slo_profile: pilot
+    validate: [idempotency, data_integrity]
+
+  S14_velocity_pg_vs_valkey:
+    id: S14
+    name: "Velocidad POS: PostgreSQL vs Valkey"
+    description: "Compara latencia p99 POS con VELOCITY_BACKEND=postgres vs redis (Valkey)"
+    mix: pos_only
+    shape: load
+    level: L4
+    ramp_up_s: 20
+    duration_s: 180
+    slo_profile: strict
+    sut_matrix:
+      - tag: "velocity-postgres"
+        velocity_backend: "postgres"
+        uvicorn_workers: 2
+        db_pool_max_size: 16
+      - tag: "velocity-redis"
+        velocity_backend: "redis"
+        uvicorn_workers: 2
+        db_pool_max_size: 16
+    validate: [data_integrity]
+
+  S15_ml_degradation:
+    id: S15
+    name: "Degradación ML (fallback rules-only)"
+    description: "Fuerza ML_TIMEOUT_MS muy bajo para validar degradación controlada sin romper latencia"
+    mix: retail_normal
+    shape: load
+    level: L3
+    ramp_up_s: 20
+    duration_s: 180
+    slo_profile: pilot
+    sut_config:
+      ml_timeout_ms: 0.5
+      uvicorn_workers: 2
+      db_pool_max_size: 16
+    validate: [data_integrity]
+
+  S16_resilience_chaos:
+    id: S16
+    name: "Resiliencia (caos ligero)"
+    description: "Reinicia Valkey o async-workers durante la carga para medir recuperación"
+    mix: retail_normal
+    shape: load
+    level: L3
+    ramp_up_s: 20
+    duration_s: 240
+    slo_profile: dev
+    chaos:
+      enabled: true
+      events:
+        - at_second: 90
+          action: restart_container
+          target: previtrace-redis
+    validate: [data_integrity]
+
+  S17_tuning_matrix:
+    id: S17
+    name: "Matriz de tuning (workers x pool)"
+    description: "Barre combinaciones de uvicorn workers y db pool para encontrar la capacidad máxima"
+    mix: retail_normal
+    shape: stress_step
+    level_from: L2
+    level_to: L5
+    step_duration_s: 90
+    slo_profile: strict
+    sut_matrix:
+      - tag: "w1-p8"
+        uvicorn_workers: 1
+        db_pool_max_size: 8
+      - tag: "w2-p16"
+        uvicorn_workers: 2
+        db_pool_max_size: 16
+      - tag: "w4-p32"
+        uvicorn_workers: 4
+        db_pool_max_size: 32
+    validate: [data_integrity]
+
+  S18_demo_smoke:
+    id: S18
+    name: "Demo remoto (bajo rate-limit Nginx 2 req/s)"
+    description: "Valida todos los endpoints M2M contra demo.previtrace.com a 1.5 TPS sin disparar 429"
+    mix: demo_remote
+    shape: smoke
+    level: L0
+    duration_s: 45
+    slo_profile: pilot
+    validate: [idempotency, detection]
+
+  S19_demo_burst:
+    id: S19
+    name: "Demo remoto (ráfaga burst=60 + prueba 429)"
+    description: "Envía ráfaga controlada para verificar burst=60 nodelay de Nginx y límite 429"
+    mix: demo_remote
+    shape: spike
+    base_tps: 1.5
+    spike_multiplier: 6.0
+    base_duration_s: 20
+    spike_duration_s: 15
+    recovery_duration_s: 25
+    slo_profile: dev
+    validate: [idempotency]
+
+  S20_demo_rules_probe:
+    id: S20
+    name: "Validación de Reglas Demo (Escenarios A/B/C/D)"
+    description: "Ejercita ECOM >=1500 (REVIEW), A2A >=5000 (BLOCK), Cross-Border Z-Score (warmup+ataque) y señales nativas bajo 1.5 TPS"
+    mix: demo_rules_validation
+    shape: smoke
+    level: L0
+    duration_s: 60
+    slo_profile: dev
+    validate: [idempotency, detection]

@@ -1,0 +1,32 @@
+name: retail_normal
+description: "Tráfico bancario minorista típico (POS/ECOM mayoritario, ATM, banca digital, CDC, backoffice)"
+actors:
+  card_authorizer:
+    weight: 55
+    channels: {pos: 0.65, ecom: 0.35}
+    edge_tokenize_ratio: 0.20
+    idempotency_replay_ratio: 0.03
+  atm_network:
+    weight: 10
+    pin_fail_ratio: 0.08
+  digital_banking:
+    weight: 20
+    flow: {login: 0.45, transfer: 0.35, device_change: 0.10, sensitive_change: 0.10}
+    verify_beneficiary_ratio: 0.85
+  core_cdc:
+    weight: 10
+    duplicate_ratio: 0.05
+  onboarding:
+    weight: 2
+  backoffice:
+    weight: 3
+    think_time_s: [2.0, 6.0]
+fraud:
+  global_ratio: 0.015
+  patterns: [card_testing, atm_pin_bruteforce, ato_transfer, mule_ring, velocity_burst, high_risk_mcc_and_ip]
+population:
+  customers: 50000
+  seed: 42
+tenants:
+  count: 1
+  distribution: uniform

@@ -1,0 +1,27 @@
+name: pos_only
+description: "Tráfico 100% POS (tarjeta presente) para medir presupuesto estricto <=100ms p99 y Redis/Valkey"
+actors:
+  card_authorizer:
+    weight: 100
+    channels: {pos: 1.0, ecom: 0.0}
+    edge_tokenize_ratio: 0.25
+    idempotency_replay_ratio: 0.02
+  atm_network:
+    weight: 0
+  digital_banking:
+    weight: 0
+  core_cdc:
+    weight: 0
+  onboarding:
+    weight: 0
+  backoffice:
+    weight: 0
+fraud:
+  global_ratio: 0.01
+  patterns: [velocity_burst, high_risk_mcc_and_ip]
+population:
+  customers: 50000
+  seed: 555
+tenants:
+  count: 1
+  distribution: uniform

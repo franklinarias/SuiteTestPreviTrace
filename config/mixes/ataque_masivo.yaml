@@ -1,0 +1,32 @@
+name: ataque_masivo
+description: "Ataque coordinado: 20% tráfico malicioso (bots, ATO, mule rings, card testing) estresando alertas y workers"
+actors:
+  card_authorizer:
+    weight: 45
+    channels: {pos: 0.25, ecom: 0.75}
+    edge_tokenize_ratio: 0.30
+    idempotency_replay_ratio: 0.04
+  atm_network:
+    weight: 15
+    pin_fail_ratio: 0.25
+  digital_banking:
+    weight: 25
+    flow: {login: 0.35, transfer: 0.40, device_change: 0.15, sensitive_change: 0.10}
+    verify_beneficiary_ratio: 0.90
+  core_cdc:
+    weight: 10
+    duplicate_ratio: 0.05
+  onboarding:
+    weight: 2
+  backoffice:
+    weight: 3
+    think_time_s: [1.0, 3.0]
+fraud:
+  global_ratio: 0.20
+  patterns: [card_testing, atm_pin_bruteforce, ato_transfer, mule_ring, velocity_burst, high_risk_mcc_and_ip]
+population:
+  customers: 50000
+  seed: 911
+tenants:
+  count: 1
+  distribution: uniform

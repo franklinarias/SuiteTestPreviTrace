@@ -1,0 +1,15 @@
+name: demo
+target_url: "https://demo.previtrace.com"
+slo_profile: "pilot"
+allow_sut_tuning: false
+allow_chaos: false
+monitor_docker: false
+monitor_postgres: false
+validate_db: false
+docker_containers: []
+pg_dsn: ""
+pg_app_dsn: ""
+previtrace_repo: "/home/franklin/PycharmProjects/PreviTrace"
+# Rate limit conocido de Nginx en demo.previtrace.com:
+#   /v1/           -> 120 req/min (2 req/s) + burst=60 nodelay
+#   /v1/auth/login -> 5 req/min + burst=5 nodelay

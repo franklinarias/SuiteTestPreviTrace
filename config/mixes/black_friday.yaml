@@ -1,0 +1,32 @@
+name: black_friday
+description: "Evento comercial masivo: E-Commerce x3, tokenización en borde y card testing"
+actors:
+  card_authorizer:
+    weight: 75
+    channels: {pos: 0.30, ecom: 0.70}
+    edge_tokenize_ratio: 0.35
+    idempotency_replay_ratio: 0.05
+  atm_network:
+    weight: 5
+    pin_fail_ratio: 0.05
+  digital_banking:
+    weight: 10
+    flow: {login: 0.50, transfer: 0.35, device_change: 0.10, sensitive_change: 0.05}
+    verify_beneficiary_ratio: 0.80
+  core_cdc:
+    weight: 7
+    duplicate_ratio: 0.08
+  onboarding:
+    weight: 1
+  backoffice:
+    weight: 2
+    think_time_s: [1.5, 4.0]
+fraud:
+  global_ratio: 0.04
+  patterns: [card_testing, high_risk_mcc_and_ip, velocity_burst]
+population:
+  customers: 100000
+  seed: 1129
+tenants:
+  count: 1
+  distribution: uniform

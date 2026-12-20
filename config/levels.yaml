@@ -1,0 +1,59 @@
+# Niveles de carga calibrados alrededor de la meta pico bancaria de 30 TPS.
+# Totalmente editable: puedes agregar niveles o ajustar TPS, usuarios y duración.
+levels:
+  L0:
+    name: "Smoke"
+    description: "Verificación funcional rápida de conectividad y todos los endpoints"
+    target_tps: 2.0
+    users: 4
+    spawn_rate: 2.0
+    duration_s: 60
+  L1:
+    name: "Valle / Cooperativa"
+    description: "Carga baja continua (horario nocturno / valle)"
+    target_tps: 5.0
+    users: 10
+    spawn_rate: 5.0
+    duration_s: 180
+  L2:
+    name: "Día Normal"
+    description: "50% de la meta pico bancaria"
+    target_tps: 15.0
+    users: 25
+    spawn_rate: 10.0
+    duration_s: 300
+  L3:
+    name: "Pico Objetivo (30 TPS)"
+    description: "Meta pico de negocio para el banco objetivo"
+    target_tps: 30.0
+    users: 50
+    spawn_rate: 15.0
+    duration_s: 600
+  L4:
+    name: "2x Pico / Quincena"
+    description: "Doble de la meta pico (días 15 y 30 / hora pico extrema)"
+    target_tps: 60.0
+    users: 100
+    spawn_rate: 25.0
+    duration_s: 600
+  L5:
+    name: "4x Pico / Black Friday"
+    description: "Cuádruple de la meta pico (eventos comerciales masivos)"
+    target_tps: 120.0
+    users: 180
+    spawn_rate: 40.0
+    duration_s: 600
+  L6:
+    name: "8x Pico / Sobrecarga"
+    description: "Estrés extremo para medir degradación y cola pgmq"
+    target_tps: 250.0
+    users: 350
+    spawn_rate: 60.0
+    duration_s: 300
+  L7:
+    name: "Ruptura"
+    description: "Carga de ruptura (usado con shape breakpoint)"
+    target_tps: 500.0
+    users: 600
+    spawn_rate: 80.0
+    duration_s: 300
