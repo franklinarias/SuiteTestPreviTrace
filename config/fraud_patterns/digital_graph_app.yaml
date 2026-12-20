@@ -10,7 +10,7 @@ patterns:
     is_negative_control: false
     actor_scope: single_customer
     expected_actions: ["REVIEW", "BLOCK", "CHALLENGE"]
-    expected_rule_ids: []
+    expected_rule_ids: ["DEMO_ATO_CHAIN", "STRESS_A2A_HIGH_AMT"]
     steps:
       - action: verify_beneficiary
         channel: mobile_app
@@ -64,7 +64,7 @@ patterns:
     is_negative_control: false
     actor_scope: fan_in_account
     expected_actions: ["REVIEW", "BLOCK"]
-    expected_rule_ids: []
+    expected_rule_ids: ["DEMO_ATO_CHAIN", "STRESS_A2A_HIGH_AMT"]
     steps:
       - action: digital_event
         event_type: a2a_transfer
@@ -100,7 +100,7 @@ patterns:
     is_negative_control: false
     actor_scope: single_customer
     expected_actions: ["REVIEW", "BLOCK", "CHALLENGE"]
-    expected_rule_ids: []
+    expected_rule_ids: ["DEMO_ATO_CHAIN"]
     steps:
       - action: verify_beneficiary
         channel: mobile_app
@@ -153,7 +153,7 @@ patterns:
     is_negative_control: false
     actor_scope: single_customer
     expected_actions: ["BLOCK", "REVIEW"]
-    expected_rule_ids: []
+    expected_rule_ids: ["DEMO_ATO_CHAIN", "STRESS_A2A_COMBO"]
     steps:
       - action: telemetry_session
         channel: mobile_app

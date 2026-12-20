@@ -65,7 +65,7 @@ patterns:
     is_negative_control: false
     actor_scope: single_customer
     expected_actions: ["REVIEW", "BLOCK"]
-    expected_rule_ids: []
+    expected_rule_ids: ["STRESS_POS_HR_MCC", "STRESS_POS_VAA"]
     steps:
       - action: card_auth
         channel: pos

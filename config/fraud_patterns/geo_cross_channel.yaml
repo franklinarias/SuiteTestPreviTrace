@@ -69,7 +69,7 @@ patterns:
     is_negative_control: false
     actor_scope: single_customer
     expected_actions: ["REVIEW", "BLOCK", "CHALLENGE"]
-    expected_rule_ids: []
+    expected_rule_ids: ["ECOM_HIGH_VAL", "STRESS_ECOM_HIGH_AMT"]
     steps:
       - action: card_auth
         channel: ecom

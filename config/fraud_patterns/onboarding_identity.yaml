@@ -34,7 +34,7 @@ patterns:
     is_negative_control: false
     actor_scope: single_customer
     expected_actions: ["REVIEW", "BLOCK"]
-    expected_rule_ids: []
+    expected_rule_ids: ["DEMO_ATO_CHAIN", "STRESS_A2A_HIGH_AMT"]
     steps:
       - action: onboarding
         channel: mobile_app

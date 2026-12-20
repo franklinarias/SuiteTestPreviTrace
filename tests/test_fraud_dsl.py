@@ -306,3 +306,45 @@ def test_rules_triggered_clean_control_ip_and_async_ack_validation(tmp_path: Pat
         "ack_rate_pct": 100.0,
         "by_pattern": {"cdc_delayed_burst": {"total": 1, "accepted": 1}},
     }
+
+
+def test_rule_match_rate_excludes_negative_controls(tmp_path) -> None:
+    from stress.actors.base import FraudManifestRecorder
+    from stress.validate import validate_fraud_detection
+
+    patterns = load_fraud_patterns()
+    assert "ECOM_HIGH_VAL" in patterns["ecom_high_value"]["expected_rule_ids"]
+    assert "DEMO_ATO_CHAIN" in patterns["ato_transfer"]["expected_rule_ids"]
+
+    manifest = tmp_path / "fraud_manifest.jsonl"
+    rec = FraudManifestRecorder(manifest)
+    rec.record(
+        tenant_id="t1",
+        event_id="e-neg",
+        pattern="ecom_high_value",
+        expected_actions=("APPROVE",),
+        actual_action="APPROVE",
+        risk_score=0.0,
+        channel="ecom",
+        difficulty="obvious",
+        is_negative_control=True,
+        expected_rule_ids=["ECOM_HIGH_VAL"],
+        actual_rule_ids=[],
+        eval_target=True,
+    )
+    rec.record(
+        tenant_id="t1",
+        event_id="e-pos",
+        pattern="ecom_high_value",
+        expected_actions=("REVIEW", "BLOCK"),
+        actual_action="BLOCK",
+        risk_score=90.0,
+        channel="ecom",
+        difficulty="obvious",
+        expected_rule_ids=["ECOM_HIGH_VAL"],
+        actual_rule_ids=["ECOM_HIGH_VAL", "ECOM_BLOCKED_IP"],
+        eval_target=True,
+    )
+    res = validate_fraud_detection(tmp_path)
+    assert res["confusion_matrix"] == {"tp": 1, "fp": 0, "tn": 1, "fn": 0}
+    assert res["rule_match_rate_pct"] == 100.0

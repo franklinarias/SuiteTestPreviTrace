@@ -214,7 +214,7 @@ def validate_fraud_detection(
 
         exp_rules = [str(r) for r in (item.get("expected_rule_ids") or []) if r]
         act_rules = item.get("actual_rule_ids")
-        rule_checked = bool(exp_rules and isinstance(act_rules, list))
+        rule_checked = bool(not is_neg and exp_rules and isinstance(act_rules, list))
         rule_matched = bool(rule_checked and set(exp_rules).intersection(str(r) for r in act_rules))
         if rule_checked:
             rule_checked_total += 1
