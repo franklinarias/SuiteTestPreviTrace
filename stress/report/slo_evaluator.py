@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import json
 from collections import defaultdict
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -169,9 +170,29 @@ def evaluate_run(
     )
     overall_pass = all_channels_pass and global_checks_pass and agg_row.get("requests", 0) > 0
 
+    # Derive timing metadata from locust_stats_history.csv or server_metrics.csv (additive fields)
+    hist_rows = _read_csv_rows(results_dir / "locust_stats_history.csv")
+    timestamps = [_float(r.get("Timestamp")) for r in hist_rows if _float(r.get("Timestamp")) > 0]
+    if not timestamps:
+        timestamps = [_float(r.get("ts")) for r in server_rows if _float(r.get("ts")) > 0]
+    if timestamps:
+        t_start = min(timestamps)
+        t_end = max(timestamps)
+        duration_sec = round(max(0.0, t_end - t_start), 1)
+        started_at = datetime.fromtimestamp(t_start, tz=UTC).isoformat()
+        finished_at = datetime.fromtimestamp(t_end, tz=UTC).isoformat()
+    else:
+        now_iso = datetime.now(tz=UTC).isoformat()
+        duration_sec = 0.0
+        started_at = now_iso
+        finished_at = now_iso
+
     summary: dict[str, Any] = {
         "run_id": plan.run_id,
         "tag": plan.tag,
+        "started_at": started_at,
+        "finished_at": finished_at,
+        "duration_sec": duration_sec,
         "scenario": {
             "id": plan.scenario.id,
             "key": plan.scenario.key,

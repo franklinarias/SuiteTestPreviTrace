@@ -2,28 +2,34 @@
 
 from __future__ import annotations
 
+import asyncio
+import io
 import json
-import os
-import signal
-import subprocess
+import shutil
 import sys
-import threading
 import time
-from collections import deque
+import zipfile
+from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
 import httpx
 import yaml
-from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse, HTMLResponse
-from pydantic import BaseModel, Field
+from fastapi import FastAPI, HTTPException, Query, Request, Response
+from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 
 from stress.report.compare import compare_runs
+from stress.report.timeseries import clear_timeseries_cache, load_run_timeseries, parse_run_failures
 from stress.settings import (
     CONFIG_DIR,
     PROJECT_ROOT,
     RESULTS_DIR,
+    EnvironmentConfig,
+    LevelConfig,
+    MixConfig,
+    ScenarioConfig,
+    SLOProfile,
     load_environment,
     load_fraud_patterns,
     load_levels,
@@ -31,158 +37,29 @@ from stress.settings import (
     load_scenarios,
     load_slos,
 )
+from stress.web.job_manager import JobManager
+from stress.web.schemas import (
+    AuthLoginRequest,
+    ConfigUpdateRequest,
+    ConfigValidateRequest,
+    CredentialsUpdateRequest,
+    RunRequest,
+    SeedRequest,
+)
+from stress.web.security import (
+    ALLOWED_ARTIFACT_EXTENSIONS,
+    AUTH_COOKIE_NAME,
+    ENV_FILE,
+    SecurityHeadersAndAuthMiddleware,
+    get_configured_auth_token,
+    is_request_authenticated,
+    read_dotenv_dict,
+    safe_resolve_under,
+    validate_health_check_url,
+    verify_token,
+)
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
-ENV_FILE = PROJECT_ROOT / ".env"
-
-
-class RunRequest(BaseModel):
-    scenario: str = "S01"
-    env: str = "local"
-    level: str | None = None
-    level_from: str | None = None
-    level_to: str | None = None
-    tps: float | None = Field(default=None, gt=0)
-    users: int | None = Field(default=None, ge=1)
-    duration: int | None = Field(default=None, ge=1)
-    step_duration: int | None = Field(default=None, ge=5)
-    fraud_ratio: float | None = Field(default=None, ge=0.0, le=1.0)
-    tenants: int | None = Field(default=None, ge=1, le=50)
-    workers: int = Field(default=1, ge=1, le=64)
-    slo_profile: str | None = None
-    manage_sut: bool = False
-    sut_workers: int | None = Field(default=None, ge=1, le=16)
-    sut_pool: int | None = Field(default=None, ge=1, le=128)
-    velocity_backend: str | None = None
-    ml_timeout_ms: float | None = Field(default=None, gt=0)
-    tag: str = ""
-    allow_prod: bool = False
-    confirm_tenant: str | None = None
-    target_url_override: str | None = None
-
-
-class SeedRequest(BaseModel):
-    env: str = "local"
-    tenants: int = Field(default=3, ge=1, le=10)
-    history_events: int = Field(default=2000, ge=0, le=50000)
-
-
-class ConfigUpdateRequest(BaseModel):
-    content: str
-
-
-class CredentialsUpdateRequest(BaseModel):
-    demo_tenant_id: str | None = None
-    demo_api_key: str | None = None
-    target_url: str | None = None
-
-
-class _JobManager:
-    """Manages a single active stressctl subprocess with live ring-buffer log streaming."""
-
-    def __init__(self) -> None:
-        self._lock = threading.Lock()
-        self._proc: subprocess.Popen[str] | None = None
-        self._logs: deque[str] = deque(maxlen=2000)
-        self._status: str = "idle"  # idle | running | finished | failed | stopped
-        self._job_type: str = ""
-        self._started_at: float | None = None
-        self._finished_at: float | None = None
-        self._returncode: int | None = None
-        self._command_display: str = ""
-
-    def is_running(self) -> bool:
-        with self._lock:
-            return self._proc is not None and self._proc.poll() is None
-
-    def start(self, *, job_type: str, cmd: list[str], extra_env: dict[str, str] | None = None) -> None:
-        with self._lock:
-            if self._proc is not None and self._proc.poll() is None:
-                raise HTTPException(status_code=409, detail="Ya hay una ejecución activa. Detenla antes de iniciar otra.")
-            self._logs.clear()
-            self._status = "running"
-            self._job_type = job_type
-            self._started_at = time.time()
-            self._finished_at = None
-            self._returncode = None
-            self._command_display = " ".join(cmd)
-
-            env = os.environ.copy()
-            env["PYTHONUNBUFFERED"] = "1"
-            if extra_env:
-                env.update(extra_env)
-
-            self._proc = subprocess.Popen(
-                cmd,
-                cwd=str(PROJECT_ROOT),
-                env=env,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
-                bufsize=1,
-                start_new_session=True,
-            )
-            t = threading.Thread(target=self._reader_loop, args=(self._proc,), daemon=True)
-            t.start()
-
-    def _reader_loop(self, proc: subprocess.Popen[str]) -> None:
-        assert proc.stdout is not None
-        for line in proc.stdout:
-            with self._lock:
-                self._logs.append(line.rstrip("\n"))
-        rc = proc.wait()
-        with self._lock:
-            self._returncode = rc
-            self._finished_at = time.time()
-            if self._status == "running":
-                self._status = "finished" if rc == 0 else "failed"
-
-    def stop(self) -> bool:
-        with self._lock:
-            if self._proc is None or self._proc.poll() is not None:
-                return False
-            self._status = "stopped"
-            try:
-                os.killpg(os.getpgid(self._proc.pid), signal.SIGTERM)
-            except Exception:
-                self._proc.terminate()
-            return True
-
-    def snapshot(self) -> dict[str, Any]:
-        with self._lock:
-            elapsed = None
-            if self._started_at is not None:
-                end = self._finished_at or time.time()
-                elapsed = round(end - self._started_at, 1)
-            return {
-                "status": self._status,
-                "job_type": self._job_type,
-                "elapsed_s": elapsed,
-                "returncode": self._returncode,
-                "command": self._command_display,
-                "logs": list(self._logs),
-            }
-
-
-def _safe_config_path(rel_path: str) -> Path:
-    base = CONFIG_DIR.resolve()
-    target = (base / rel_path).resolve()
-    if not str(target).startswith(str(base) + os.sep) or target.suffix not in (".yaml", ".yml"):
-        raise HTTPException(status_code=400, detail="Ruta de configuración inválida.")
-    return target
-
-
-def _read_dotenv_dict() -> dict[str, str]:
-    out: dict[str, str] = {}
-    if not ENV_FILE.is_file():
-        return out
-    for raw in ENV_FILE.read_text(encoding="utf-8").splitlines():
-        line = raw.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        k, _, v = line.partition("=")
-        out[k.strip()] = v.strip().strip('"').strip("'")
-    return out
 
 
 def _write_dotenv_dict(data: dict[str, str]) -> None:
@@ -201,15 +78,155 @@ def _mask_secret(secret: str) -> str:
     return f"{secret[:14]}...{secret[-4:]}"
 
 
-def create_web_app() -> FastAPI:
+def _validate_yaml_content(rel_path: str, content: str) -> dict[str, Any]:
+    """Validate YAML syntax and matching Pydantic schema when applicable."""
+    try:
+        parsed = yaml.safe_load(content)
+    except Exception as exc:
+        return {"valid": False, "error": f"Error de sintaxis YAML: {exc}", "schema": None}
+
+    if not isinstance(parsed, dict):
+        return {
+            "valid": False,
+            "error": "El archivo YAML debe definir un objeto raíz (mapping).",
+            "schema": None,
+        }
+
+    norm = rel_path.replace("\\", "/").lstrip("/")
+    schema_name: str | None = None
+    try:
+        if norm.startswith("environments/"):
+            schema_name = "EnvironmentConfig"
+            EnvironmentConfig.model_validate(parsed)
+        elif norm.startswith("mixes/"):
+            schema_name = "MixConfig"
+            MixConfig.model_validate(parsed)
+        elif norm == "levels.yaml":
+            schema_name = "LevelsCatalog"
+            levels_raw = parsed.get("levels", parsed)
+            if not isinstance(levels_raw, dict):
+                raise ValueError("'levels' debe ser un mapping.")
+            for lv in levels_raw.values():
+                LevelConfig.model_validate(lv)
+        elif norm == "slos.yaml":
+            schema_name = "SLOCatalog"
+            profiles_raw = parsed.get("profiles", parsed)
+            if not isinstance(profiles_raw, dict):
+                raise ValueError("'profiles' debe ser un mapping.")
+            for prof in profiles_raw.values():
+                SLOProfile.model_validate(prof)
+        elif norm.startswith("scenarios/"):
+            schema_name = "ScenariosCatalog"
+            sc_raw = parsed.get("scenarios", parsed)
+            if not isinstance(sc_raw, dict):
+                raise ValueError("'scenarios' debe ser un mapping.")
+            for key, sc in sc_raw.items():
+                if isinstance(sc, dict):
+                    ScenarioConfig.model_validate({"key": key, **sc})
+    except Exception as exc:
+        return {"valid": False, "error": f"Validación de esquema ({schema_name}): {exc}", "schema": schema_name}
+
+    return {"valid": True, "error": None, "schema": schema_name}
+
+
+def _extract_validator_highlights(validators: list[dict[str, Any]]) -> dict[str, Any]:
+    detection_recall: float | None = None
+    idempotency_passed: bool | None = None
+    all_passed = True
+    for v in validators or []:
+        if v.get("passed") is False:
+            all_passed = False
+        chk = v.get("check")
+        if chk == "detection" and v.get("overall_recall_pct") is not None:
+            detection_recall = float(v["overall_recall_pct"])
+        elif chk == "idempotency":
+            idempotency_passed = bool(v.get("passed"))
+    return {
+        "detection_recall_pct": detection_recall,
+        "idempotency_passed": idempotency_passed,
+        "all_passed": all_passed if validators else None,
+        "count": len(validators or []),
+    }
+
+
+def _weighted_server_p99(channels: list[dict[str, Any]]) -> float:
+    weighted = 0.0
+    total = 0
+    for ch in channels or []:
+        sp99 = float(ch.get("server_p99_ms", 0.0) or 0.0)
+        reqs = int(ch.get("requests", 0) or 0)
+        if sp99 > 0 and reqs > 0:
+            weighted += sp99 * reqs
+            total += reqs
+    return round(weighted / total, 2) if total > 0 else 0.0
+
+
+def _load_all_summaries(results_dir: Path) -> list[dict[str, Any]]:
+    if not results_dir.is_dir():
+        return []
+    items: list[dict[str, Any]] = []
+    for entry in sorted(results_dir.iterdir(), reverse=True):
+        if not entry.is_dir():
+            continue
+        summary_file = entry / "summary.json"
+        if not summary_file.is_file():
+            continue
+        try:
+            data = json.loads(summary_file.read_text(encoding="utf-8"))
+            data["_entry_name"] = entry.name
+            data["_has_html_report"] = (entry / "report.html").is_file()
+            items.append(data)
+        except Exception:
+            continue
+    return items
+
+
+def create_web_app(results_dir: Path | None = None) -> FastAPI:
     app = FastAPI(title="PreviTrace Stress Suite Console", version="0.1.0")
-    jobs = _JobManager()
+    app.add_middleware(SecurityHeadersAndAuthMiddleware)
+
+    active_results_dir = (results_dir or RESULTS_DIR).resolve()
+    jobs = JobManager(results_dir=active_results_dir)
+
+    if STATIC_DIR.is_dir():
+        app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
     @app.get("/", response_class=HTMLResponse)
     def index() -> HTMLResponse:
         html_file = STATIC_DIR / "index.html"
         return HTMLResponse(html_file.read_text(encoding="utf-8"))
 
+    # ── Auth endpoints (optional CONSOLE_AUTH_TOKEN) ──────────────────────
+    @app.get("/api/auth/status")
+    def auth_status(request: Request) -> dict[str, Any]:
+        enabled = bool(get_configured_auth_token())
+        return {
+            "auth_enabled": enabled,
+            "authenticated": is_request_authenticated(request) if enabled else True,
+        }
+
+    @app.post("/api/auth/login")
+    def auth_login(body: AuthLoginRequest, response: Response) -> dict[str, Any]:
+        expected = get_configured_auth_token()
+        if not expected:
+            return {"authenticated": True, "auth_enabled": False}
+        if not verify_token(body.token.strip(), expected):
+            raise HTTPException(status_code=401, detail="Token de acceso inválido.")
+        response.set_cookie(
+            key=AUTH_COOKIE_NAME,
+            value=body.token.strip(),
+            httponly=True,
+            samesite="strict",
+            path="/",
+        )
+        return {"authenticated": True, "auth_enabled": True}
+
+    @app.post("/api/auth/logout")
+    def auth_logout(response: Response) -> dict[str, Any]:
+        response.delete_cookie(key=AUTH_COOKIE_NAME, path="/")
+        return {"authenticated": False}
+
+    # ── Catalog & Health ──────────────────────────────────────────────────
     @app.get("/api/catalog")
     def get_catalog() -> dict[str, Any]:
         env_dir = CONFIG_DIR / "environments"
@@ -228,7 +245,7 @@ def create_web_app() -> FastAPI:
         slos = {k: v.model_dump() for k, v in load_slos().items()}
         fraud_patterns = load_fraud_patterns()
 
-        dotenv = _read_dotenv_dict()
+        dotenv = read_dotenv_dict()
         return {
             "environments": envs,
             "levels": levels,
@@ -246,7 +263,8 @@ def create_web_app() -> FastAPI:
 
     @app.get("/api/health-check")
     def health_check(target_url: str = Query(...)) -> dict[str, Any]:
-        url = f"{target_url.rstrip('/')}/health"
+        clean_base = validate_health_check_url(target_url)
+        url = f"{clean_base}/health"
         t0 = time.perf_counter()
         try:
             resp = httpx.get(url, timeout=5.0)
@@ -258,9 +276,127 @@ def create_web_app() -> FastAPI:
                 "url": url,
                 "body": resp.text[:200],
             }
-        except Exception as exc:
-            return {"ok": False, "status_code": 0, "latency_ms": 0.0, "url": url, "error": str(exc)}
+        except httpx.TimeoutException:
+            return {
+                "ok": False,
+                "status_code": 0,
+                "latency_ms": 0.0,
+                "url": url,
+                "error": "Timeout al conectar con el SUT (5s).",
+            }
+        except httpx.RequestError as exc:
+            return {
+                "ok": False,
+                "status_code": 0,
+                "latency_ms": 0.0,
+                "url": url,
+                "error": f"Error de conexión: {exc.__class__.__name__}",
+            }
 
+    # ── Executive Overview ────────────────────────────────────────────────
+    @app.get("/api/overview")
+    def get_overview(limit: int = Query(default=15, ge=1, le=100)) -> dict[str, Any]:
+        summaries = _load_all_summaries(active_results_dir)
+        total = len(summaries)
+        passed = sum(1 for s in summaries if bool(s.get("overall_passed", False)))
+        failed = total - passed
+        pass_rate = round((passed / total) * 100.0, 1) if total > 0 else 0.0
+
+        best_tps: dict[str, Any] | None = None
+        for s in summaries:
+            agg = s.get("aggregate", {}) or {}
+            rps = float(agg.get("rps", 0.0) or 0.0)
+            if best_tps is None or rps > best_tps["rps"]:
+                best_tps = {
+                    "rps": round(rps, 2),
+                    "p99_ms": float(agg.get("p99_ms", 0.0) or 0.0),
+                    "run_id": s.get("run_id", s.get("_entry_name")),
+                    "scenario_id": (s.get("scenario") or {}).get("id", ""),
+                    "tag": s.get("tag", ""),
+                    "overall_status": s.get("overall_status", "UNKNOWN"),
+                }
+
+        recent_window = summaries[:limit]
+        recent_5xx = sum(int((s.get("global_metrics") or {}).get("http_5xx_count", 0) or 0) for s in recent_window)
+        recent_429 = sum(int((s.get("global_metrics") or {}).get("http_429_count", 0) or 0) for s in recent_window)
+
+        latest_fraud_recall: float | None = None
+        latest_idempotency: bool | None = None
+        for s in summaries:
+            vh = _extract_validator_highlights(s.get("validators", []))
+            if latest_fraud_recall is None and vh["detection_recall_pct"] is not None:
+                latest_fraud_recall = vh["detection_recall_pct"]
+            if latest_idempotency is None and vh["idempotency_passed"] is not None:
+                latest_idempotency = vh["idempotency_passed"]
+            if latest_fraud_recall is not None and latest_idempotency is not None:
+                break
+
+        latest_summary = summaries[0] if summaries else None
+        latest_block: dict[str, Any] | None = None
+        if latest_summary is not None:
+            agg = latest_summary.get("aggregate", {}) or {}
+            latest_block = {
+                "run_id": latest_summary.get("run_id", latest_summary.get("_entry_name")),
+                "tag": latest_summary.get("tag", ""),
+                "scenario_id": (latest_summary.get("scenario") or {}).get("id", ""),
+                "overall_status": latest_summary.get("overall_status", "UNKNOWN"),
+                "rps": float(agg.get("rps", 0.0) or 0.0),
+                "p50_ms": float(agg.get("p50_ms", 0.0) or 0.0),
+                "p95_ms": float(agg.get("p95_ms", 0.0) or 0.0),
+                "p99_ms": float(agg.get("p99_ms", 0.0) or 0.0),
+                "server_p99_ms": _weighted_server_p99(latest_summary.get("channels", [])),
+            }
+
+        trend = [
+            {
+                "run_id": s.get("run_id", s.get("_entry_name")),
+                "tag": s.get("tag", ""),
+                "scenario_id": (s.get("scenario") or {}).get("id", ""),
+                "rps": float((s.get("aggregate") or {}).get("rps", 0.0) or 0.0),
+                "p50_ms": float((s.get("aggregate") or {}).get("p50_ms", 0.0) or 0.0),
+                "p95_ms": float((s.get("aggregate") or {}).get("p95_ms", 0.0) or 0.0),
+                "p99_ms": float((s.get("aggregate") or {}).get("p99_ms", 0.0) or 0.0),
+                "overall_status": s.get("overall_status", "UNKNOWN"),
+                "overall_passed": bool(s.get("overall_passed", False)),
+            }
+            for s in reversed(recent_window)
+        ]
+
+        recent_runs = [
+            {
+                "run_id": s.get("run_id", s.get("_entry_name")),
+                "tag": s.get("tag", ""),
+                "overall_status": s.get("overall_status", "UNKNOWN"),
+                "overall_passed": bool(s.get("overall_passed", False)),
+                "scenario": s.get("scenario", {}),
+                "sut": s.get("sut", {}),
+                "aggregate": s.get("aggregate", {}),
+                "global_metrics": s.get("global_metrics", {}),
+                "validator_highlights": _extract_validator_highlights(s.get("validators", [])),
+                "has_html_report": bool(s.get("_has_html_report", False)),
+            }
+            for s in summaries[:8]
+        ]
+
+        return {
+            "kpis": {
+                "total_runs": total,
+                "passed_runs": passed,
+                "failed_runs": failed,
+                "pass_rate_pct": pass_rate,
+                "best_tps": best_tps,
+                "latest": latest_block,
+                "latest_fraud_recall_pct": latest_fraud_recall,
+                "latest_idempotency_passed": latest_idempotency,
+                "recent_http_5xx": recent_5xx,
+                "recent_http_429": recent_429,
+                "window_size": len(recent_window),
+            },
+            "trend": trend,
+            "recent_runs": recent_runs,
+        }
+
+    # ── Execution & Live SSE Streaming ────────────────────────────────────
     @app.post("/api/runs")
     def start_run(req: RunRequest) -> dict[str, Any]:
         cmd = [
@@ -316,7 +452,12 @@ def create_web_app() -> FastAPI:
         if req.target_url_override:
             extra_env["TARGET_URL"] = req.target_url_override.strip()
 
-        jobs.start(job_type="run", cmd=cmd, extra_env=extra_env)
+        jobs.start(
+            job_type="run",
+            cmd=cmd,
+            extra_env=extra_env,
+            metadata={"scenario": req.scenario, "env": req.env, "tag": req.tag},
+        )
         return {"started": True, "command": " ".join(cmd)}
 
     @app.post("/api/seed")
@@ -333,52 +474,107 @@ def create_web_app() -> FastAPI:
             "--history-events",
             str(req.history_events),
         ]
-        jobs.start(job_type="seed", cmd=cmd)
+        jobs.start(job_type="seed", cmd=cmd, metadata={"env": req.env})
         return {"started": True, "command": " ".join(cmd)}
 
     @app.get("/api/runs/active")
     def get_active_run() -> dict[str, Any]:
         return jobs.snapshot()
 
+    @app.get("/api/runs/stream")
+    async def stream_active_run(
+        request: Request,
+        once: bool = Query(default=False, description="Emit initial snapshot and close stream (for tests/checks)."),
+    ) -> StreamingResponse:
+        async def event_generator() -> AsyncIterator[str]:
+            snap = jobs.snapshot()
+            last_seq = int(snap.get("log_seq", 0))
+            last_status = snap.get("status")
+            yield f"event: snapshot\ndata: {json.dumps(snap)}\n\n"
+
+            live = jobs.get_live_metrics()
+            if live:
+                yield f"event: metrics\ndata: {json.dumps(live)}\n\n"
+
+            if once:
+                return
+
+            tick = 0
+            while True:
+                if await request.is_disconnected():
+                    break
+                await asyncio.sleep(1.0)
+                tick += 1
+
+                new_seq, new_lines = jobs.logs_since(last_seq)
+                if new_lines:
+                    last_seq = new_seq
+                    yield f"event: logs\ndata: {json.dumps({'seq': new_seq, 'lines': new_lines})}\n\n"
+
+                cur = jobs.snapshot()
+                status_payload = {
+                    "status": cur["status"],
+                    "job_type": cur["job_type"],
+                    "elapsed_s": cur["elapsed_s"],
+                    "returncode": cur["returncode"],
+                    "run_id": cur["run_id"],
+                    "metadata": cur["metadata"],
+                }
+                if cur["status"] != last_status or tick % 2 == 0:
+                    last_status = cur["status"]
+                    yield f"event: status\ndata: {json.dumps(status_payload)}\n\n"
+
+                if tick % 2 == 0 and cur["status"] == "running":
+                    metrics = jobs.get_live_metrics()
+                    if metrics:
+                        yield f"event: metrics\ndata: {json.dumps(metrics)}\n\n"
+
+                if tick % 15 == 0:
+                    yield ": keepalive\n\n"
+
+        return StreamingResponse(
+            event_generator(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            },
+        )
+
     @app.post("/api/runs/stop")
     def stop_active_run() -> dict[str, Any]:
         stopped = jobs.stop()
         return {"stopped": stopped}
 
+    # ── Results, Timeseries, Failures, Artifacts, Bundle, Delete ──────────
     @app.get("/api/results")
     def list_results() -> list[dict[str, Any]]:
-        if not RESULTS_DIR.is_dir():
-            return []
+        summaries = _load_all_summaries(active_results_dir)
         items: list[dict[str, Any]] = []
-        for entry in sorted(RESULTS_DIR.iterdir(), reverse=True):
-            if not entry.is_dir():
-                continue
-            summary_file = entry / "summary.json"
-            if not summary_file.is_file():
-                continue
-            try:
-                data = json.loads(summary_file.read_text(encoding="utf-8"))
-                items.append(
-                    {
-                        "run_id": data.get("run_id", entry.name),
-                        "tag": data.get("tag", ""),
-                        "overall_status": data.get("overall_status", "UNKNOWN"),
-                        "overall_passed": bool(data.get("overall_passed", False)),
-                        "scenario": data.get("scenario", {}),
-                        "sut": data.get("sut", {}),
-                        "aggregate": data.get("aggregate", {}),
-                        "global_metrics": data.get("global_metrics", {}),
-                        "has_html_report": (entry / "report.html").is_file(),
-                    }
-                )
-            except Exception:
-                continue
+        for data in summaries:
+            items.append(
+                {
+                    "run_id": data.get("run_id", data.get("_entry_name")),
+                    "tag": data.get("tag", ""),
+                    "started_at": data.get("started_at"),
+                    "duration_sec": data.get("duration_sec"),
+                    "overall_status": data.get("overall_status", "UNKNOWN"),
+                    "overall_passed": bool(data.get("overall_passed", False)),
+                    "scenario": data.get("scenario", {}),
+                    "sut": data.get("sut", {}),
+                    "aggregate": data.get("aggregate", {}),
+                    "global_metrics": data.get("global_metrics", {}),
+                    "validator_highlights": _extract_validator_highlights(data.get("validators", [])),
+                    "has_html_report": bool(data.get("_has_html_report", False)),
+                }
+            )
         return items
 
     @app.get("/api/results/{run_id}")
     def get_result_detail(run_id: str) -> dict[str, Any]:
-        run_dir = (RESULTS_DIR / run_id).resolve()
-        if not str(run_dir).startswith(str(RESULTS_DIR.resolve()) + os.sep) or not run_dir.is_dir():
+        run_dir = safe_resolve_under(active_results_dir, run_id)
+        if not run_dir.is_dir():
             raise HTTPException(status_code=404, detail="Corrida no encontrada.")
         summary_file = run_dir / "summary.json"
         if not summary_file.is_file():
@@ -387,54 +583,116 @@ def create_web_app() -> FastAPI:
         data["files"] = sorted(p.name for p in run_dir.iterdir() if p.is_file())
         return data
 
+    @app.get("/api/results/{run_id}/timeseries")
+    def get_result_timeseries(
+        run_id: str,
+        max_points: int = Query(default=240, ge=20, le=500),
+    ) -> dict[str, Any]:
+        run_dir = safe_resolve_under(active_results_dir, run_id)
+        if not run_dir.is_dir():
+            raise HTTPException(status_code=404, detail="Corrida no encontrada.")
+        return load_run_timeseries(run_dir, max_points=max_points)
+
+    @app.get("/api/results/{run_id}/failures")
+    def get_result_failures(
+        run_id: str,
+        limit: int = Query(default=200, ge=1, le=1000),
+    ) -> dict[str, Any]:
+        run_dir = safe_resolve_under(active_results_dir, run_id)
+        if not run_dir.is_dir():
+            raise HTTPException(status_code=404, detail="Corrida no encontrada.")
+        return parse_run_failures(run_dir, limit=limit)
+
     @app.get("/api/results/{run_id}/report")
     def get_result_html(run_id: str) -> FileResponse:
-        run_dir = (RESULTS_DIR / run_id).resolve()
+        run_dir = safe_resolve_under(active_results_dir, run_id)
         report_file = run_dir / "report.html"
-        if not str(run_dir).startswith(str(RESULTS_DIR.resolve()) + os.sep) or not report_file.is_file():
+        if not run_dir.is_dir() or not report_file.is_file():
             raise HTTPException(status_code=404, detail="Reporte HTML no encontrado.")
         return FileResponse(report_file, media_type="text/html")
 
+    @app.get("/api/results/{run_id}/artifacts/{filename}")
+    def download_artifact(run_id: str, filename: str) -> FileResponse:
+        run_dir = safe_resolve_under(active_results_dir, run_id)
+        if not run_dir.is_dir():
+            raise HTTPException(status_code=404, detail="Corrida no encontrada.")
+        artifact = safe_resolve_under(run_dir, filename, allowed_extensions=ALLOWED_ARTIFACT_EXTENSIONS)
+        if not artifact.is_file():
+            raise HTTPException(status_code=404, detail="Artefacto no encontrado.")
+        return FileResponse(artifact, filename=artifact.name)
+
+    @app.get("/api/results/{run_id}/bundle")
+    def download_bundle(run_id: str) -> StreamingResponse:
+        run_dir = safe_resolve_under(active_results_dir, run_id)
+        if not run_dir.is_dir():
+            raise HTTPException(status_code=404, detail="Corrida no encontrada.")
+
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
+            for item in sorted(run_dir.iterdir()):
+                if item.is_file() and item.suffix.lower() in ALLOWED_ARTIFACT_EXTENSIONS:
+                    zf.write(item, arcname=f"{run_dir.name}/{item.name}")
+        buf.seek(0)
+        return StreamingResponse(
+            buf,
+            media_type="application/zip",
+            headers={"Content-Disposition": f'attachment; filename="{run_dir.name}.zip"'},
+        )
+
+    @app.delete("/api/results/{run_id}")
+    def delete_result(run_id: str) -> dict[str, Any]:
+        run_dir = safe_resolve_under(active_results_dir, run_id)
+        if not run_dir.is_dir():
+            raise HTTPException(status_code=404, detail="Corrida no encontrada.")
+        if jobs.is_run_active(run_dir.name):
+            raise HTTPException(
+                status_code=409,
+                detail="No se puede eliminar una corrida que está actualmente en ejecución.",
+            )
+        shutil.rmtree(run_dir)
+        clear_timeseries_cache()
+        return {"deleted": True, "run_id": run_dir.name}
+
+    # ── Comparator ────────────────────────────────────────────────────────
     @app.get("/api/compare")
     def api_compare(baseline: str = Query(...), candidate: str = Query(...)) -> dict[str, Any]:
-        b_dir = (RESULTS_DIR / baseline).resolve()
-        c_dir = (RESULTS_DIR / candidate).resolve()
-        root = str(RESULTS_DIR.resolve()) + os.sep
-        if not str(b_dir).startswith(root) or not str(c_dir).startswith(root):
-            raise HTTPException(status_code=400, detail="IDs de corrida inválidos.")
+        b_dir = safe_resolve_under(active_results_dir, baseline)
+        c_dir = safe_resolve_under(active_results_dir, candidate)
         try:
             return compare_runs(b_dir, c_dir)
         except FileNotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
+    # ── Configs & Validation ──────────────────────────────────────────────
     @app.get("/api/configs")
     def list_configs() -> list[str]:
         base = CONFIG_DIR.resolve()
-        files = sorted(str(p.relative_to(base)) for p in base.rglob("*.yaml"))
-        return files
+        return sorted(str(p.relative_to(base)) for p in base.rglob("*.yaml"))
+
+    @app.post("/api/configs/validate")
+    def validate_config_file(body: ConfigValidateRequest) -> dict[str, Any]:
+        return _validate_yaml_content(body.path, body.content)
 
     @app.get("/api/configs/{rel_path:path}")
     def read_config_file(rel_path: str) -> dict[str, str]:
-        path = _safe_config_path(rel_path)
+        path = safe_resolve_under(CONFIG_DIR, rel_path, allowed_extensions=(".yaml", ".yml"))
         if not path.is_file():
             raise HTTPException(status_code=404, detail="Archivo no encontrado.")
         return {"path": rel_path, "content": path.read_text(encoding="utf-8")}
 
     @app.put("/api/configs/{rel_path:path}")
     def update_config_file(rel_path: str, body: ConfigUpdateRequest) -> dict[str, Any]:
-        path = _safe_config_path(rel_path)
-        try:
-            parsed = yaml.safe_load(body.content)
-            if not isinstance(parsed, dict):
-                raise ValueError("El archivo YAML debe definir un objeto raíz (mapping).")
-        except Exception as exc:
-            raise HTTPException(status_code=422, detail=f"YAML inválido: {exc}") from exc
+        path = safe_resolve_under(CONFIG_DIR, rel_path, allowed_extensions=(".yaml", ".yml"))
+        check = _validate_yaml_content(rel_path, body.content)
+        if not check["valid"]:
+            raise HTTPException(status_code=422, detail=check["error"])
         path.write_text(body.content, encoding="utf-8")
         return {"saved": True, "path": rel_path}
 
+    # ── Credentials ───────────────────────────────────────────────────────
     @app.get("/api/credentials")
     def get_credentials() -> dict[str, Any]:
-        dotenv = _read_dotenv_dict()
+        dotenv = read_dotenv_dict()
         return {
             "demo_tenant_id": dotenv.get("DEMO_TENANT_ID", ""),
             "demo_api_key_masked": _mask_secret(dotenv.get("DEMO_API_KEY", "")),
@@ -444,7 +702,7 @@ def create_web_app() -> FastAPI:
 
     @app.put("/api/credentials")
     def update_credentials(body: CredentialsUpdateRequest) -> dict[str, Any]:
-        dotenv = _read_dotenv_dict()
+        dotenv = read_dotenv_dict()
         if body.demo_tenant_id is not None:
             dotenv["DEMO_TENANT_ID"] = body.demo_tenant_id.strip()
         if body.demo_api_key is not None and body.demo_api_key.strip():

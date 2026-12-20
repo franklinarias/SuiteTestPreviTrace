@@ -450,6 +450,22 @@ def cleanup(
     console.print(f"[green]Limpieza completada para tenant {tenant}:[/] {json.dumps(deleted)}")
 
 
+@app.command("report")
+def regenerate_report(
+    run_id_or_path: str = typer.Argument(..., help="Run ID dentro de results/ o ruta a directorio de corrida"),
+) -> None:
+    """Regenera el reporte ejecutivo HTML/PDF (report.html) desde summary.json y CSVs existentes."""
+    candidate = Path(run_id_or_path)
+    run_dir = candidate if candidate.is_dir() else (RESULTS_DIR / run_id_or_path)
+    summary_file = run_dir / "summary.json"
+    if not summary_file.is_file():
+        console.print(f"[red]No se encontró summary.json en {run_dir}[/]")
+        raise typer.Exit(code=1)
+    summary = json.loads(summary_file.read_text(encoding="utf-8"))
+    out = render_html_report(summary, run_dir / "report.html")
+    console.print(f"[green]Reporte ejecutivo regenerado:[/] {out}")
+
+
 @app.command("ui")
 def start_ui(
     host: str = typer.Option("127.0.0.1", "--host", help="Host de escucha para la consola Web"),
