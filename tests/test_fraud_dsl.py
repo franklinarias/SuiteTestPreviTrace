@@ -234,3 +234,75 @@ def test_phase3_catalog_scale_channels_and_benchmark_mix() -> None:
         mix = load_mix(mix_file.stem)
         for pat in mix.fraud.get("patterns", []):
             assert pat in patterns, f"Mix {mix.name} references unknown pattern '{pat}'"
+
+
+def test_rules_triggered_clean_control_ip_and_async_ack_validation(tmp_path: Path) -> None:
+    from stress.actors.base import BaseBankingUser
+    from stress.datagen.fraud import FraudManifestRecorder
+    from stress.datagen.population import BankingPopulation
+    from stress.validate import validate_fraud_detection
+
+    # 1. rules_triggered key is extracted from API response
+    body = {
+        "action": "BLOCK",
+        "risk_score": 90.0,
+        "rules_triggered": [
+            {"rule_id": "ECOM_BLOCKED_IP", "name": "ECOM desde IP en lista bloqueada", "weight": 90.0}
+        ],
+    }
+    assert BaseBankingUser._extract_rule_ids(body) == ["ECOM_BLOCKED_IP"]
+
+    # 2. ecom_high_value control step uses clean IP (not blocked 198.51.100.42)
+    patterns = load_fraud_patterns()
+    ctrl_step = patterns["ecom_high_value"]["steps"][0]
+    assert ctrl_step["is_negative_control"] is True
+    assert ctrl_step["ip_address"] != "198.51.100.42"
+
+    # 3. cdc_delayed_burst sets eval_mode='async_ack'
+    pop = BankingPopulation(size=50, seed=42)
+    gen = FraudPatternGenerator(patterns_cfg=patterns)
+    steps = gen.generate_sequence(
+        pattern="cdc_delayed_burst",
+        tenant_id="00000000-0000-0000-0000-000000000001",
+        population=pop,
+        rng=random.Random(7),
+    )
+    assert steps and all(s.eval_mode == "async_ack" for s in steps)
+
+    # 4. validate_fraud_detection separates async_ack events from sync FN/Recall
+    manifest = tmp_path / "fraud_manifest.jsonl"
+    rec = FraudManifestRecorder(manifest)
+    rec.record(
+        tenant_id="t1",
+        event_id="e-sync-tp",
+        pattern="high_risk_mcc_and_ip",
+        expected_actions=("BLOCK",),
+        actual_action="BLOCK",
+        risk_score=90.0,
+        channel="ecom",
+        difficulty="obvious",
+        actual_rule_ids=["ECOM_BLOCKED_IP"],
+        eval_target=True,
+    )
+    rec.record(
+        tenant_id="t1",
+        event_id="e-async",
+        pattern="cdc_delayed_burst",
+        expected_actions=("REVIEW", "BLOCK"),
+        actual_action="APPROVE",
+        risk_score=None,
+        channel="cdc",
+        difficulty="stealth",
+        eval_mode="async_ack",
+        response_status="accepted",
+        eval_target=True,
+    )
+    res = validate_fraud_detection(tmp_path)
+    assert res["confusion_matrix"] == {"tp": 1, "fp": 0, "tn": 0, "fn": 0}
+    assert res["recall_pct"] == 100.0
+    assert res["async_events"] == {
+        "total": 1,
+        "accepted": 1,
+        "ack_rate_pct": 100.0,
+        "by_pattern": {"cdc_delayed_burst": {"total": 1, "accepted": 1}},
+    }

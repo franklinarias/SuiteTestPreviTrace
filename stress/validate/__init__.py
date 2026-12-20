@@ -134,6 +134,7 @@ def validate_fraud_detection(
             "by_channel": {},
             "by_difficulty": {},
             "sla_results": {},
+            "async_events": {"total": 0, "accepted": 0, "ack_rate_pct": None, "by_pattern": {}},
         }
 
     slas = difficulty_slas or DEFAULT_DIFFICULTY_SLAS
@@ -163,6 +164,9 @@ def validate_fraud_detection(
     rule_checked_total = 0
     rule_matched_total = 0
     has_difficulty_metadata = False
+    async_total = 0
+    async_accepted = 0
+    async_by_pattern: dict[str, dict[str, int]] = defaultdict(lambda: {"total": 0, "accepted": 0})
 
     for line in manifest.read_text(encoding="utf-8").splitlines():
         if not line.strip():
@@ -173,6 +177,17 @@ def validate_fraud_detection(
             continue
 
         pat = str(item.get("pattern", "unknown"))
+        if item.get("eval_mode") == "async_ack":
+            async_total += 1
+            async_by_pattern[pat]["total"] += 1
+            resp_status = str(item.get("response_status") or "").lower()
+            is_accepted = resp_status in ("accepted", "duplicate_ignored") or (
+                not resp_status and item.get("actual_action") is not None
+            )
+            if is_accepted:
+                async_accepted += 1
+                async_by_pattern[pat]["accepted"] += 1
+            continue
         expected = set(item.get("expected_actions", ["REVIEW", "BLOCK", "CHALLENGE"]))
         actual = str(item.get("actual_action") or "")
         is_neg = bool(item.get("is_negative_control", False)) or (expected == {"APPROVE"})
@@ -355,6 +370,12 @@ def validate_fraud_detection(
         "by_channel": by_channel,
         "by_difficulty": by_difficulty,
         "sla_results": sla_results,
+        "async_events": {
+            "total": async_total,
+            "accepted": async_accepted,
+            "ack_rate_pct": round(100.0 * async_accepted / async_total, 2) if async_total > 0 else None,
+            "by_pattern": dict(async_by_pattern),
+        },
     }
 
 

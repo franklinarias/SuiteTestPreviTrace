@@ -187,7 +187,7 @@ patterns:
         amount: {min: 45.00, max: 250.00}
         mcc: "5944"
         country_code: "PA"
-        ip_address: "198.51.100.42"
+        ip_address: "190.14.1.10"
         external_scores: {profile: "normal"}
         is_negative_control: true
         expected_actions: ["APPROVE"]

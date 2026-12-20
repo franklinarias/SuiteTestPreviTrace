@@ -39,6 +39,7 @@ class FraudStep:
     typology: str = ""
     is_negative_control: bool = False
     expected_rule_ids: tuple[str, ...] = ()
+    eval_mode: str = "sync"
 
 
 class FraudManifestRecorder:
@@ -68,6 +69,8 @@ class FraudManifestRecorder:
         actual_rule_ids: list[str] | None = None,
         detected_at_step: int | None = None,
         eval_target: bool = True,
+        eval_mode: str = "sync",
+        response_status: str | None = None,
     ) -> None:
         if self._path is None:
             return
@@ -90,6 +93,8 @@ class FraudManifestRecorder:
             "actual_rule_ids": actual_rule_ids,
             "detected_at_step": detected_at_step,
             "eval_target": bool(eval_target),
+            "eval_mode": eval_mode,
+            "response_status": response_status,
         }
         line = json.dumps(entry) + "\n"
         with self._lock:
@@ -136,6 +141,7 @@ def _finalize_steps(
                 typology=step.typology or pat_typology,
                 is_negative_control=is_neg,
                 expected_rule_ids=step.expected_rule_ids or pat_rule_ids,
+                eval_mode=step.eval_mode,
             )
         )
     return finalized
@@ -497,6 +503,7 @@ class FraudPatternGenerator:
                     )
                     endpoint = "/v1/decisions/ingest-async" if action == "cdc_ingest" else "/v1/decisions/evaluate"
                     req_name = "ingest_async[cdc]" if action == "cdc_ingest" else f"evaluate[{ch}]"
+                    step_eval_mode = "async_ack" if action == "cdc_ingest" else "sync"
                     steps_out.append(
                         FraudStep(
                             endpoint=endpoint,
@@ -509,6 +516,7 @@ class FraudPatternGenerator:
                             channel="cdc" if action == "cdc_ingest" else ch,
                             is_negative_control=step_is_neg,
                             expected_rule_ids=step_rule_ids,
+                            eval_mode=step_eval_mode,
                         )
                     )
                     # Optional intentional duplicate for cdc_ingest
@@ -526,6 +534,7 @@ class FraudPatternGenerator:
                                 channel="cdc",
                                 is_negative_control=False,
                                 expected_rule_ids=step_rule_ids,
+                                eval_mode="async_ack",
                             )
                         )
 

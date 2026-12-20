@@ -237,7 +237,7 @@ class BaseBankingUser(FastHttpUser):
         """Extract triggered rule IDs from decision API response if exposed; otherwise return None."""
         if not isinstance(body, dict):
             return None
-        for key in ("matched_rules", "triggered_rules", "fired_rules", "rule_ids", "rules"):
+        for key in ("rules_triggered", "matched_rules", "triggered_rules", "fired_rules", "rule_ids", "rules"):
             raw = body.get(key)
             if raw is None:
                 continue
@@ -307,10 +307,17 @@ class BaseBankingUser(FastHttpUser):
             )
             actual_rule_ids = self._extract_rule_ids(body)
 
+            is_async = step.eval_mode == "async_ack" or step.endpoint.endswith("/ingest-async")
+            eval_mode = "async_ack" if is_async else "sync"
+            response_status = (
+                str(body.get("status"))
+                if isinstance(body, dict) and body.get("status") is not None
+                else None
+            )
             is_neg = step.is_negative_control or (
                 not step.track_as_fraud and step.expected_actions == ("APPROVE",)
             )
-            if not is_neg and actual_action is not None and actual_action in step.expected_actions:
+            if not is_async and not is_neg and actual_action is not None and actual_action in step.expected_actions:
                 if detected_at_step is None:
                     detected_at_step = step.step_index
 
@@ -331,7 +338,9 @@ class BaseBankingUser(FastHttpUser):
                 is_negative_control=is_neg,
                 expected_rule_ids=step.expected_rule_ids,
                 actual_rule_ids=actual_rule_ids,
-                detected_at_step=detected_at_step if not is_neg else None,
+                detected_at_step=detected_at_step if (not is_neg and not is_async) else None,
                 eval_target=eval_target,
+                eval_mode=eval_mode,
+                response_status=response_status,
             )
         return True
