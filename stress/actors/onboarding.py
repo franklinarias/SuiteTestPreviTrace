@@ -15,6 +15,9 @@ class OnboardingUser(BaseBankingUser):
 
     @task
     def evaluate_onboarding(self) -> None:
+        if self.maybe_run_fraud_sequence(channels=["onboarding"]):
+            return
+
         tenant = self.ctx.pick_tenant(self.rng)
         customer = self.ctx.population.pick_customer(self.rng)
         payload = build_onboarding_event(

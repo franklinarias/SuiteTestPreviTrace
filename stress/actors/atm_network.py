@@ -20,7 +20,7 @@ class ATMNetworkUser(BaseBankingUser):
 
     @task
     def atm_operation(self) -> None:
-        if self.maybe_run_fraud_sequence(preferred_patterns=["atm_pin_bruteforce"]):
+        if self.maybe_run_fraud_sequence(channels=["atm"]):
             return
 
         tenant = self.ctx.pick_tenant(self.rng)

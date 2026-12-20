@@ -1,0 +1,202 @@
+# Escenarios de banca digital, APP scams y grafos (DigitalBankingUser)
+patterns:
+  bec_app_scam:
+    description: "APP Scam / BEC: dispositivo legítimo, VAA normal, monto alto hacia beneficiario nuevo con name mismatch"
+    typology: app_scam
+    channels: [mobile_app, web]
+    difficulty: stealth
+    rule_family: amount
+    weight: 14
+    is_negative_control: false
+    actor_scope: single_customer
+    expected_actions: ["REVIEW", "BLOCK", "CHALLENGE"]
+    expected_rule_ids: []
+    steps:
+      - action: verify_beneficiary
+        channel: mobile_app
+        force_beneficiary_mismatch: true
+        amount: {min: 5500.00, max: 12000.00}
+        track: false
+      - action: digital_event
+        event_type: a2a_transfer
+        channel: mobile_app
+        device_id: "$customer_device_id"
+        ip_address: "$customer_ip"
+        amount: {min: 5500.00, max: 12000.00}
+        beneficiary_bank_code: "$beneficiary_bank"
+        beneficiary_account: "$beneficiary_account"
+        beneficiary_name: "$beneficiary_name"
+        external_scores: {profile: "normal"}
+        extra_metadata: {is_first_payment: true, app_scam_type: "bec_name_mismatch"}
+        track: true
+
+  fan_out_layering:
+    description: "Layering fan-out: 1 cuenta dispersando fondos a 5-8 beneficiarios distintos en minutos"
+    typology: graph
+    channels: [mobile_app, web]
+    difficulty: stealth
+    rule_family: graph
+    weight: 12
+    is_negative_control: false
+    actor_scope: fan_out_beneficiaries
+    expected_actions: ["REVIEW", "BLOCK"]
+    expected_rule_ids: []
+    steps:
+      - action: digital_event
+        event_type: a2a_transfer
+        channel: mobile_app
+        repeat: {min: 5, max: 8}
+        new_beneficiary_per_iteration: true
+        amount: {min: 750.00, max: 2200.00}
+        occurred_at_offset_s: -180
+        occurred_at_step_s: 20
+        external_scores: {profile: "normal"}
+        extra_metadata: {graph_pattern: "fan_out"}
+        track: "last"
+
+  fan_in_consolidation:
+    description: "Consolidación fan-in: múltiples víctimas transfieren a 1 cuenta colectora seguido de retiro grande"
+    typology: graph
+    channels: [mobile_app, web]
+    difficulty: stealth
+    rule_family: graph
+    weight: 12
+    is_negative_control: false
+    actor_scope: fan_in_account
+    expected_actions: ["REVIEW", "BLOCK"]
+    expected_rule_ids: []
+    steps:
+      - action: digital_event
+        event_type: a2a_transfer
+        channel: mobile_app
+        repeat: 4
+        new_customer_per_iteration: true
+        beneficiary_bank_code: "BANISTMO"
+        beneficiary_account: "$mule_account"
+        beneficiary_name: "Cuenta Colectora FanIn"
+        amount: {min: 1200.00, max: 2800.00}
+        occurred_at_offset_s: -240
+        occurred_at_step_s: 40
+        external_scores: {profile: "normal"}
+        extra_metadata: {graph_pattern: "fan_in_inbound"}
+        track: false
+      - action: digital_event
+        event_type: a2a_transfer
+        channel: mobile_app
+        account_id: "$mule_account"
+        amount: {min: 6500.00, max: 11000.00}
+        occurred_at_offset_s: 0
+        external_scores: {profile: "normal"}
+        extra_metadata: {graph_pattern: "fan_in_cashout"}
+        track: true
+
+  beneficiary_enumeration:
+    description: "Enumeración de beneficiarios: ráfaga de consultas verify-beneficiary seguida de transferencia A2A"
+    typology: app_scam
+    channels: [mobile_app, web]
+    difficulty: stealth
+    rule_family: velocity
+    weight: 10
+    is_negative_control: false
+    actor_scope: single_customer
+    expected_actions: ["REVIEW", "BLOCK", "CHALLENGE"]
+    expected_rule_ids: []
+    steps:
+      - action: verify_beneficiary
+        channel: mobile_app
+        repeat: 6
+        new_beneficiary_per_iteration: true
+        force_beneficiary_mismatch: true
+        amount: {min: 500.00, max: 2500.00}
+        track: false
+      - action: digital_event
+        event_type: a2a_transfer
+        channel: mobile_app
+        amount: {min: 2500.00, max: 4900.00}
+        force_beneficiary_mismatch: true
+        external_scores: {profile: "normal"}
+        extra_metadata: {is_first_payment: true, enum_burst: true}
+        track: true
+
+  credential_stuffing_login:
+    description: "Credential stuffing: pocas IPs probando logins contra múltiples customer_id en ráfaga"
+    typology: ato
+    channels: [mobile_app, web]
+    difficulty: stealth
+    rule_family: velocity
+    weight: 12
+    is_negative_control: false
+    actor_scope: multi_customer_same_device
+    expected_actions: ["CHALLENGE", "REVIEW", "BLOCK"]
+    expected_rule_ids: []
+    steps:
+      - action: digital_event
+        event_type: login
+        channel: web
+        repeat: 7
+        new_customer_per_iteration: true
+        ip_address: "$ip_address"
+        device_id: "$device_id"
+        occurred_at_offset_s: -21
+        occurred_at_step_s: 3
+        external_scores: {profile: "normal"}
+        extra_metadata: {attack_type: "credential_stuffing"}
+        track: "last"
+
+  sim_swap_full_ato:
+    description: "SIM Swap ATO completo: device_change + sensitive_data_change + A2A prueba $10 + A2A drenaje $8,000"
+    typology: ato
+    channels: [mobile_app]
+    difficulty: obvious
+    rule_family: correlation
+    weight: 14
+    is_negative_control: false
+    actor_scope: single_customer
+    expected_actions: ["BLOCK", "REVIEW"]
+    expected_rule_ids: []
+    steps:
+      - action: telemetry_session
+        channel: mobile_app
+        session_id: "$session_id"
+        device_id: "$device_id"
+        is_emulator: false
+        is_rooted: true
+        vpn_detected: true
+        track: false
+      - action: digital_event
+        event_type: device_change
+        channel: mobile_app
+        session_id: "$session_id"
+        device_id: "$device_id"
+        occurred_at_offset_s: -90
+        external_scores: {profile: "high", vaa_min: 82, vaa_max: 95}
+        track: false
+      - action: digital_event
+        event_type: sensitive_data_change
+        channel: mobile_app
+        session_id: "$session_id"
+        device_id: "$device_id"
+        occurred_at_offset_s: -60
+        external_scores: {profile: "high", vaa_min: 82, vaa_max: 95}
+        track: false
+      - action: digital_event
+        event_type: a2a_transfer
+        channel: mobile_app
+        session_id: "$session_id"
+        device_id: "$device_id"
+        amount: 10.00
+        occurred_at_offset_s: -20
+        external_scores: {profile: "normal"}
+        extra_metadata: {sim_swap_probe: true}
+        track: false
+      - action: digital_event
+        event_type: a2a_transfer
+        channel: mobile_app
+        session_id: "$session_id"
+        device_id: "$device_id"
+        amount: 8000.00
+        force_beneficiary_mismatch: true
+        occurred_at_offset_s: 0
+        external_scores: {profile: "high", vaa_min: 88, vaa_max: 98}
+        extra_metadata: {is_first_payment: true, sim_swap_drain: true}
+        track: true

@@ -1,0 +1,139 @@
+# Escenarios de evasión y structuring (dificultad: evasive)
+patterns:
+  structuring_a2a_below_5k:
+    description: "Structuring A2A: 3-5 transferencias de $4,500-$4,990 bajo umbral de $5,000 con scores normales"
+    typology: structuring
+    channels: [mobile_app, web]
+    difficulty: evasive
+    rule_family: velocity
+    weight: 12
+    is_negative_control: false
+    actor_scope: single_customer
+    expected_actions: ["REVIEW", "BLOCK", "CHALLENGE"]
+    expected_rule_ids: []
+    steps:
+      - action: digital_event
+        event_type: a2a_transfer
+        channel: mobile_app
+        repeat: {min: 3, max: 5}
+        amount: {min: 4500.00, max: 4990.00}
+        occurred_at_offset_s: -900
+        occurred_at_step_s: 180
+        external_scores: {profile: "normal"}
+        extra_metadata: {structuring_type: "a2a_below_5k"}
+        track: "last"
+
+  structuring_ecom_below_1500:
+    description: "Structuring ECOM: ráfaga de 4-6 compras de $1,350-$1,490 justo debajo del umbral $1,500"
+    typology: structuring
+    channels: [ecom]
+    difficulty: evasive
+    rule_family: velocity
+    weight: 12
+    is_negative_control: false
+    actor_scope: single_customer
+    expected_actions: ["REVIEW", "BLOCK", "CHALLENGE"]
+    expected_rule_ids: []
+    steps:
+      - action: card_auth
+        channel: ecom
+        repeat: {min: 4, max: 6}
+        amount: {min: 1350.00, max: 1490.00}
+        country_code: "PA"
+        occurred_at_offset_s: -300
+        occurred_at_step_s: 45
+        external_scores: {profile: "normal"}
+        extra_metadata: {structuring_type: "ecom_below_1500"}
+        track: "last"
+
+  slow_drip_card_testing:
+    description: "Card testing low-and-slow: micro-cargos $1-$3 espaciados en el tiempo para evadir ventanas cortas"
+    typology: velocity
+    channels: [ecom]
+    difficulty: evasive
+    rule_family: velocity
+    weight: 10
+    is_negative_control: false
+    actor_scope: single_customer
+    expected_actions: ["CHALLENGE", "REVIEW", "BLOCK"]
+    expected_rule_ids: []
+    steps:
+      - action: card_auth
+        channel: ecom
+        repeat: {min: 6, max: 9}
+        amount: {min: 1.00, max: 3.00}
+        occurred_at_offset_s: -3600
+        occurred_at_step_s: 360
+        external_scores: {profile: "normal"}
+        extra_metadata: {attack_mode: "slow_drip"}
+        track: "last"
+
+  stealth_mule_ring:
+    description: "Anillo mula sigiloso: múltiples cuentas -> mismo device/beneficiario con VAA normal (10-25) y montos $900-$2,400"
+    typology: graph
+    channels: [mobile_app, web]
+    difficulty: evasive
+    rule_family: graph
+    weight: 12
+    is_negative_control: false
+    actor_scope: multi_customer_same_beneficiary
+    expected_actions: ["REVIEW", "BLOCK"]
+    expected_rule_ids: []
+    steps:
+      - action: digital_event
+        event_type: a2a_transfer
+        channel: mobile_app
+        repeat: 5
+        new_customer_per_iteration: true
+        device_id: "$device_id"
+        beneficiary_bank_code: "BANISTMO"
+        beneficiary_account: "$mule_account"
+        beneficiary_name: "Cuenta Mula Sigilosa"
+        amount: {min: 900.00, max: 2400.00}
+        external_scores: {profile: "normal", vaa_min: 10, vaa_max: 25}
+        extra_metadata: {is_first_payment: true, stealth_ring: true}
+        track: "all"
+
+  device_ip_rotation_ato:
+    description: "ATO evasivo con rotación de device_id, session_id e IP entre login, device_change y A2A"
+    typology: ato
+    channels: [mobile_app, web]
+    difficulty: evasive
+    rule_family: correlation
+    weight: 10
+    is_negative_control: false
+    actor_scope: single_customer
+    expected_actions: ["BLOCK", "REVIEW", "CHALLENGE"]
+    expected_rule_ids: []
+    steps:
+      - action: digital_event
+        event_type: login
+        channel: mobile_app
+        rotate_device_ip: true
+        occurred_at_offset_s: -120
+        external_scores: {profile: "normal"}
+        track: false
+      - action: digital_event
+        event_type: device_change
+        channel: mobile_app
+        rotate_device_ip: true
+        occurred_at_offset_s: -60
+        external_scores: {profile: "normal"}
+        track: false
+      - action: digital_event
+        event_type: sensitive_data_change
+        channel: mobile_app
+        rotate_device_ip: true
+        occurred_at_offset_s: -30
+        external_scores: {profile: "normal"}
+        track: false
+      - action: digital_event
+        event_type: a2a_transfer
+        channel: mobile_app
+        rotate_device_ip: true
+        occurred_at_offset_s: 0
+        amount: {min: 3200.00, max: 4900.00}
+        force_beneficiary_mismatch: true
+        external_scores: {profile: "normal"}
+        extra_metadata: {is_first_payment: true, rotated_identity: true}
+        track: true

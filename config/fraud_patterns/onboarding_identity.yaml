@@ -1,0 +1,82 @@
+# Escenarios de onboarding e identidad sintética (OnboardingUser)
+patterns:
+  synthetic_id_farm:
+    description: "Granja de identidades sintéticas: múltiples altas de clientes distintos desde el mismo device_id e IP"
+    typology: identity
+    channels: [onboarding]
+    difficulty: stealth
+    rule_family: identity
+    weight: 15
+    is_negative_control: false
+    actor_scope: multi_customer_same_device
+    expected_actions: ["REVIEW", "BLOCK", "CHALLENGE"]
+    expected_rule_ids: []
+    steps:
+      - action: onboarding
+        channel: mobile_app
+        repeat: 5
+        new_customer_per_iteration: true
+        device_id: "$device_id"
+        ip_address: "$ip_address"
+        occurred_at_offset_s: -120
+        occurred_at_step_s: 20
+        external_scores: {profile: "normal"}
+        extra_metadata: {onboarding_pattern: "synthetic_id_farm"}
+        track: "last"
+
+  new_account_instant_drain:
+    description: "Alta de cuenta nueva seguida inmediatamente de transferencia A2A de alto monto"
+    typology: identity
+    channels: [onboarding, mobile_app]
+    difficulty: stealth
+    rule_family: correlation
+    weight: 15
+    is_negative_control: false
+    actor_scope: single_customer
+    expected_actions: ["REVIEW", "BLOCK"]
+    expected_rule_ids: []
+    steps:
+      - action: onboarding
+        channel: mobile_app
+        customer_id: "$new_customer_id"
+        account_id: "$new_account_id"
+        device_id: "$device_id"
+        occurred_at_offset_s: -30
+        external_scores: {profile: "normal"}
+        track: false
+      - action: digital_event
+        event_type: a2a_transfer
+        channel: mobile_app
+        customer_id: "$new_customer_id"
+        account_id: "$new_account_id"
+        device_id: "$device_id"
+        amount: {min: 4800.00, max: 9500.00}
+        force_beneficiary_mismatch: true
+        occurred_at_offset_s: 0
+        external_scores: {profile: "normal"}
+        extra_metadata: {is_first_payment: true, new_account_drain: true}
+        track: true
+
+  onboarding_velocity_burst:
+    description: "Ráfaga masiva de solicitudes de onboarding en segundos desde una misma IP/dispositivo"
+    typology: identity
+    channels: [onboarding]
+    difficulty: obvious
+    rule_family: velocity
+    weight: 12
+    is_negative_control: false
+    actor_scope: multi_customer_same_device
+    expected_actions: ["REVIEW", "BLOCK", "CHALLENGE"]
+    expected_rule_ids: []
+    steps:
+      - action: onboarding
+        channel: mobile_app
+        repeat: 6
+        new_customer_per_iteration: true
+        device_id: "$device_id"
+        ip_address: "198.51.100.42"
+        occurred_at_offset_s: -15
+        occurred_at_step_s: 2
+        external_scores: {profile: "high", vaa_min: 80, vaa_max: 95}
+        extra_metadata: {onboarding_pattern: "velocity_burst"}
+        track: "last"

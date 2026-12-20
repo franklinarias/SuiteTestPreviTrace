@@ -210,6 +210,88 @@ def _svg_action_distribution(actions: dict[str, Any]) -> Markup:
     return Markup(svg)
 
 
+def _build_detection_context(summary: dict[str, Any]) -> dict[str, Any] | None:
+    """Extract detection validator details and build Channel x Typology coverage matrix."""
+    det: dict[str, Any] | None = None
+    for v in summary.get("validators") or []:
+        if isinstance(v, dict) and v.get("check") == "detection":
+            det = v
+            break
+    if det is None:
+        return None
+
+    cm = det.get("confusion_matrix")
+    has_cm = isinstance(cm, dict) and all(k in cm for k in ("tp", "fp", "tn", "fn"))
+    by_pattern = det.get("by_pattern") or {}
+    by_difficulty = det.get("by_difficulty") or {}
+
+    # Build Channel x Typology coverage matrix from by_pattern
+    channels_set: set[str] = set()
+    typologies_set: set[str] = set()
+    cell_acc: dict[tuple[str, str], dict[str, Any]] = {}
+    for _pat_name, pdata in by_pattern.items():
+        if not isinstance(pdata, dict):
+            continue
+        ch = str(pdata.get("channel") or "unknown")
+        typ = str(pdata.get("typology") or ("negative_control" if pdata.get("is_negative_control") else "generic"))
+        channels_set.add(ch)
+        typologies_set.add(typ)
+        cell = cell_acc.setdefault(
+            (ch, typ),
+            {"patterns": 0, "tp": 0, "fn": 0, "tn": 0, "fp": 0, "detected": 0, "total": 0},
+        )
+        cell["patterns"] += 1
+        cell["tp"] += int(pdata.get("tp", pdata.get("detected", 0)) or 0)
+        cell["fn"] += int(pdata.get("fn", max(0, int(pdata.get("total", 0) or 0) - int(pdata.get("detected", 0) or 0))) or 0)
+        cell["tn"] += int(pdata.get("tn", 0) or 0)
+        cell["fp"] += int(pdata.get("fp", 0) or 0)
+        cell["detected"] += int(pdata.get("detected", 0) or 0)
+        cell["total"] += int(pdata.get("total", 0) or 0)
+
+    cov_channels = sorted(channels_set)
+    cov_typologies = sorted(typologies_set)
+    cov_rows: list[dict[str, Any]] = []
+    for ch in cov_channels:
+        cells: list[dict[str, Any]] = []
+        for typ in cov_typologies:
+            raw = cell_acc.get((ch, typ))
+            if not raw:
+                cells.append({"empty": True})
+            else:
+                pos_n = raw["tp"] + raw["fn"]
+                neg_n = raw["tn"] + raw["fp"]
+                if typ == "negative_control" and neg_n > 0:
+                    fpr = round(100.0 * raw["fp"] / neg_n, 1)
+                    status = "ok" if fpr <= 2.0 else "ko"
+                    label = f"FPR {fpr}% ({raw['patterns']})"
+                elif pos_n > 0:
+                    rec = round(100.0 * raw["tp"] / pos_n, 1)
+                    status = "ok" if rec >= 75.0 else ("warn" if rec >= 50.0 else "ko")
+                    label = f"{rec}% ({raw['patterns']})"
+                else:
+                    rec = round(100.0 * raw["detected"] / max(1, raw["total"]), 1)
+                    status = "ok" if rec >= 75.0 else "ko"
+                    label = f"{rec}% ({raw['patterns']})"
+                cells.append({"empty": False, "label": label, "status": status})
+        cov_rows.append({"channel": ch, "cells": cells})
+
+    return {
+        "raw": det,
+        "has_cm": has_cm,
+        "cm": cm if has_cm else None,
+        "precision_pct": det.get("precision_pct"),
+        "recall_pct": det.get("recall_pct", det.get("overall_recall_pct")),
+        "fpr_pct": det.get("fpr_pct"),
+        "f1_pct": det.get("f1_pct"),
+        "rule_match_rate_pct": det.get("rule_match_rate_pct"),
+        "by_pattern": by_pattern,
+        "by_difficulty": by_difficulty,
+        "sla_results": det.get("sla_results") or {},
+        "cov_typologies": cov_typologies,
+        "cov_rows": cov_rows,
+    }
+
+
 _HTML_TEMPLATE = """<!DOCTYPE html>
 <html lang="es">
 <head>
@@ -315,7 +397,13 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
   tr { break-inside: avoid; }
   .num { text-align: right; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
   .ok { color: #059669; font-weight: 700; }
+  .warn { color: #D97706; font-weight: 700; }
   .ko { color: #DC2626; font-weight: 700; }
+  .cm-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+  .cov-ok { background: rgba(5,150,105,0.10); color: #059669; font-weight: 600; text-align: center; }
+  .cov-warn { background: rgba(217,119,6,0.12); color: #B45309; font-weight: 600; text-align: center; }
+  .cov-ko { background: rgba(220,38,38,0.10); color: #DC2626; font-weight: 600; text-align: center; }
+  .cov-empty { color: #94A3B8; text-align: center; }
 
   .infra-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
   .footer {
@@ -337,7 +425,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
   }
   @media (max-width: 800px) {
     .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .infra-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .infra-grid, .cm-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
 </style>
 </head>
@@ -453,8 +541,110 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
     </table>
   </section>
 
+  {% if det %}
   <section class="section">
-    <h2>5. Validadores de Correctitud y Detección</h2>
+    <h2>5. Detección de Fraude: Matriz de Confusión y Cobertura</h2>
+    {% if det.has_cm %}
+    <div class="cm-grid">
+      <div class="kpi"><div class="kpi-label">Verdaderos Positivos (TP)</div><div class="kpi-val ok">{{ det.cm.tp }}</div><div class="kpi-sub">Recall: {{ "%.2f"|format(det.recall_pct or 0) }}%</div></div>
+      <div class="kpi"><div class="kpi-label">Falsos Negativos (FN)</div><div class="kpi-val {{ 'ko' if det.cm.fn > 0 else 'ok' }}">{{ det.cm.fn }}</div><div class="kpi-sub">F1 Score: {{ "%.2f"|format(det.f1_pct or 0) }}%</div></div>
+      <div class="kpi"><div class="kpi-label">Verdaderos Negativos (TN)</div><div class="kpi-val ok">{{ det.cm.tn }}</div><div class="kpi-sub">Precision: {{ "%.2f"|format(det.precision_pct or 0) }}%</div></div>
+      <div class="kpi"><div class="kpi-label">Falsos Positivos (FP)</div><div class="kpi-val {{ 'ko' if det.cm.fp > 0 else 'ok' }}">{{ det.cm.fp }}</div><div class="kpi-sub">FPR: {{ "%.2f"|format(det.fpr_pct) ~ '%' if det.fpr_pct is not none else 'N/A' }} · Rule Match: {{ "%.1f"|format(det.rule_match_rate_pct) ~ '%' if det.rule_match_rate_pct is not none else 'N/A' }}</div></div>
+    </div>
+    {% endif %}
+
+    {% if det.by_difficulty %}
+    <table style="margin-bottom:12px;">
+      <thead>
+        <tr>
+          <th>Dificultad</th>
+          <th class="num">TP / TN</th>
+          <th class="num">FN / FP</th>
+          <th class="num">Recall %</th>
+          <th class="num">FPR %</th>
+          <th>SLA</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for diff, d in det.by_difficulty.items() %}
+        <tr>
+          <td class="mono">{{ diff }}</td>
+          <td class="num">{{ d.tp }} / {{ d.tn }}</td>
+          <td class="num">{{ d.fn }} / {{ d.fp }}</td>
+          <td class="num">{{ "%.2f"|format(d.recall_pct) }}%</td>
+          <td class="num">{{ "%.2f"|format(d.fpr_pct) ~ '%' if d.fpr_pct is not none else '—' }}</td>
+          <td class="{{ 'ok' if d.sla_passed is true else ('ko' if d.sla_passed is false and d.sla_enforced else 'warn') }}">
+            {% if d.sla_passed is true %}PASS{% elif d.sla_passed is false %}{{ 'FAIL' if d.sla_enforced else 'INFO' }}{% else %}—{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+
+    {% if det.by_pattern %}
+    <table style="margin-bottom:12px;">
+      <thead>
+        <tr>
+          <th>Escenario</th>
+          <th>Tipología</th>
+          <th>Dificultad</th>
+          <th>Canal</th>
+          <th class="num">Detectados / Total</th>
+          <th class="num">Recall / TNR</th>
+          <th class="num">Rule Match</th>
+          <th class="num">Paso Detección</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for pat, p in det.by_pattern.items() %}
+        <tr>
+          <td class="mono">{{ pat }}</td>
+          <td class="mono">{{ p.typology | default('—') or '—' }}</td>
+          <td class="mono">{{ p.difficulty | default('—') or '—' }}</td>
+          <td class="mono">{{ p.channel | default('—') or '—' }}</td>
+          <td class="num">{{ p.detected }} / {{ p.total }}</td>
+          <td class="num {{ 'ok' if (p.recall_pct | default(0)) >= 75 else 'ko' }}">{{ "%.1f"|format(p.recall_pct | default(0)) }}%</td>
+          <td class="num">{{ "%.1f"|format(p.rule_match_rate_pct) ~ '%' if p.rule_match_rate_pct is not none else '—' }}</td>
+          <td class="num">{{ "%.1f"|format(p.avg_detected_at_step) if p.avg_detected_at_step is not none else '—' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+
+    {% if det.cov_rows %}
+    <h3 style="margin:12px 0 8px;font-size:12.5px;color:#334155;">Matriz de Cobertura (Canal × Tipología)</h3>
+    <table>
+      <thead>
+        <tr>
+          <th>Canal</th>
+          {% for typ in det.cov_typologies %}
+          <th style="text-align:center;">{{ typ }}</th>
+          {% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in det.cov_rows %}
+        <tr>
+          <td class="mono" style="font-weight:600;">{{ row.channel }}</td>
+          {% for cell in row.cells %}
+            {% if cell.empty %}
+            <td class="cov-empty">—</td>
+            {% else %}
+            <td class="mono cov-{{ cell.status }}">{{ cell.label }}</td>
+            {% endif %}
+          {% endfor %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+  </section>
+  {% endif %}
+
+  <section class="section">
+    <h2>{{ '6' if det else '5' }}. Validadores de Correctitud y Detección</h2>
     <table>
       <thead><tr><th>Validador</th><th>Estado</th><th>Detalle</th></tr></thead>
       <tbody>
@@ -472,7 +662,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
   </section>
 
   <section class="section">
-    <h2>6. Infraestructura: PostgreSQL, Colas pgmq y Sonda E2E</h2>
+    <h2>{{ '7' if det else '6' }}. Infraestructura: PostgreSQL, Colas pgmq y Sonda E2E</h2>
     <div class="infra-grid">
       <div class="kpi"><div class="kpi-label">PG Activas / Total</div><div class="kpi-val">{{ s.postgres_peaks.max_active_conns }} / {{ s.postgres_peaks.max_total_conns }}</div></div>
       <div class="kpi"><div class="kpi-label">PG En Espera</div><div class="kpi-val">{{ s.postgres_peaks.max_waiting_conns }}</div></div>
@@ -512,9 +702,11 @@ def render_html_report(summary: dict[str, Any], output_path: Path) -> Path:
 
     generated_utc = summary.get("finished_at") or datetime.now(tz=UTC).strftime("%Y-%m-%d %H:%M:%S UTC")
     narrative = _build_executive_narrative(summary, peak_rps=peak_rps or None)
+    det = _build_detection_context(summary)
 
     html = _JINJA_ENV.from_string(_HTML_TEMPLATE).render(
         s=summary,
+        det=det,
         generated_utc=generated_utc,
         narrative=narrative,
         svg_timeseries=_svg_timeseries_chart(history),

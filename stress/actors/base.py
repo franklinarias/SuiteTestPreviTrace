@@ -232,16 +232,51 @@ class BaseBankingUser(FastHttpUser):
             )
             return body
 
-    def maybe_run_fraud_sequence(self, *, preferred_patterns: list[str] | None = None) -> bool:
+    @staticmethod
+    def _extract_rule_ids(body: dict[str, Any] | None) -> list[str] | None:
+        """Extract triggered rule IDs from decision API response if exposed; otherwise return None."""
+        if not isinstance(body, dict):
+            return None
+        for key in ("matched_rules", "triggered_rules", "fired_rules", "rule_ids", "rules"):
+            raw = body.get(key)
+            if raw is None:
+                continue
+            if isinstance(raw, list):
+                out: list[str] = []
+                for item in raw:
+                    if isinstance(item, str) and item:
+                        out.append(item)
+                    elif isinstance(item, dict):
+                        rid = item.get("rule_id") or item.get("id") or item.get("name")
+                        if rid:
+                            out.append(str(rid))
+                return out
+        return None
+
+    def maybe_run_fraud_sequence(
+        self,
+        *,
+        channels: list[str] | tuple[str, ...] | None = None,
+        preferred_patterns: list[str] | None = None,
+    ) -> bool:
         """With probability fraud_ratio, execute a realistic multi-step fraud sequence."""
         if self.ctx.fraud_ratio <= 0 or self.rng.random() >= self.ctx.fraud_ratio:
             return False
 
         tenant = self.ctx.pick_tenant(self.rng)
-        enabled_set = set(self.ctx.fraud_gen._enabled)
-        if preferred_patterns:
+        if channels is not None:
+            available = self.ctx.fraud_gen.patterns_for_channels(channels)
+            if not available:
+                return False
+            pattern = self.ctx.fraud_gen.pick_pattern(self.rng, allowed_patterns=available)
+        elif preferred_patterns:
+            enabled_set = set(self.ctx.fraud_gen._enabled)
             available = [p for p in preferred_patterns if p in enabled_set]
-            pattern = self.rng.choice(available) if available else self.ctx.fraud_gen.pick_pattern(self.rng)
+            pattern = (
+                self.ctx.fraud_gen.pick_pattern(self.rng, allowed_patterns=available)
+                if available
+                else self.ctx.fraud_gen.pick_pattern(self.rng)
+            )
         else:
             pattern = self.ctx.fraud_gen.pick_pattern(self.rng)
 
@@ -251,6 +286,7 @@ class BaseBankingUser(FastHttpUser):
             population=self.ctx.population,
             rng=self.rng,
         )
+        detected_at_step: int | None = None
         for step in steps:
             if step.delay_before_s > 0:
                 time.sleep(step.delay_before_s)
@@ -260,13 +296,42 @@ class BaseBankingUser(FastHttpUser):
                 tenant=tenant,
                 payload=step.payload,
             )
-            if step.track_as_fraud and "event_id" in step.payload:
-                self.ctx.fraud_manifest.record(
-                    tenant_id=tenant.tenant_id,
-                    event_id=str(step.payload["event_id"]),
-                    pattern=step.pattern,
-                    expected_actions=step.expected_actions,
-                    actual_action=str(body.get("action")) if body else None,
-                    risk_score=float(body.get("risk_score", 0.0)) if body else None,
-                )
+            if "event_id" not in step.payload:
+                continue
+
+            actual_action = str(body.get("action")) if isinstance(body, dict) and body.get("action") is not None else None
+            actual_risk_score = (
+                float(body.get("risk_score", 0.0))
+                if isinstance(body, dict) and body.get("risk_score") is not None
+                else None
+            )
+            actual_rule_ids = self._extract_rule_ids(body)
+
+            is_neg = step.is_negative_control or (
+                not step.track_as_fraud and step.expected_actions == ("APPROVE",)
+            )
+            if not is_neg and actual_action is not None and actual_action in step.expected_actions:
+                if detected_at_step is None:
+                    detected_at_step = step.step_index
+
+            eval_target = bool(step.track_as_fraud or is_neg)
+            self.ctx.fraud_manifest.record(
+                tenant_id=tenant.tenant_id,
+                event_id=str(step.payload["event_id"]),
+                pattern=step.pattern or pattern,
+                expected_actions=step.expected_actions,
+                actual_action=actual_action,
+                risk_score=actual_risk_score,
+                sequence_id=step.sequence_id,
+                step_index=step.step_index,
+                total_steps=step.total_steps,
+                channel=step.channel or str(step.payload.get("channel") or ""),
+                difficulty=step.difficulty,
+                typology=step.typology,
+                is_negative_control=is_neg,
+                expected_rule_ids=step.expected_rule_ids,
+                actual_rule_ids=actual_rule_ids,
+                detected_at_step=detected_at_step if not is_neg else None,
+                eval_target=eval_target,
+            )
         return True

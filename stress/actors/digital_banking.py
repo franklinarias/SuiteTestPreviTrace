@@ -28,9 +28,7 @@ class DigitalBankingUser(BaseBankingUser):
 
     @task
     def digital_banking_flow(self) -> None:
-        if self.maybe_run_fraud_sequence(
-            preferred_patterns=["a2a_high_value_mule", "ato_transfer", "mule_ring"]
-        ):
+        if self.maybe_run_fraud_sequence(channels=["mobile_app", "web"]):
             return
 
         tenant = self.ctx.pick_tenant(self.rng)

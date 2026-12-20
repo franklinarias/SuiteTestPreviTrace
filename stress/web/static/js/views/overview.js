@@ -55,9 +55,9 @@ export async function renderOverview(container) {
           </div>
 
           <div class="kpi-card">
-            <div class="kpi-label">Recall Detección Fraude</div>
+            <div class="kpi-label">Recall / FPR Detección</div>
             <div class="kpi-value">${k.latest_fraud_recall_pct !== null && k.latest_fraud_recall_pct !== undefined ? fmtPct(k.latest_fraud_recall_pct) : "—"}</div>
-            <div class="kpi-meta">Validador de detección más reciente</div>
+            <div class="kpi-meta">${k.latest_fraud_fpr_pct !== null && k.latest_fraud_fpr_pct !== undefined ? `FPR: ${fmtPct(k.latest_fraud_fpr_pct, 2)} · Controles negativos` : "Validador de detección más reciente"}</div>
           </div>
 
           <div class="kpi-card ${(k.recent_http_5xx || 0) > 0 ? "kpi-fail" : ((k.recent_http_429 || 0) > 0 ? "kpi-warn" : "kpi-pass")}">

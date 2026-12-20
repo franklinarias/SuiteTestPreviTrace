@@ -23,6 +23,9 @@ class CoreCDCUser(BaseBankingUser):
 
     @task
     def ingest_cdc_event(self) -> None:
+        if self.maybe_run_fraud_sequence(channels=["cdc"]):
+            return
+
         # Intentional duplicate delivery to stress idempotency under load
         if self._recent and self.rng.random() < self.duplicate_ratio:
             tenant_id, idem_key, payload = self.rng.choice(self._recent)

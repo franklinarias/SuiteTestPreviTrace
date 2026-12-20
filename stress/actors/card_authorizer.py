@@ -23,16 +23,7 @@ class CardAuthorizerUser(BaseBankingUser):
 
     @task
     def authorize_card(self) -> None:
-        if self.maybe_run_fraud_sequence(
-            preferred_patterns=[
-                "ecom_high_value",
-                "cross_border_zscore",
-                "native_signals_attack",
-                "card_testing",
-                "velocity_burst",
-                "high_risk_mcc_and_ip",
-            ]
-        ):
+        if self.maybe_run_fraud_sequence(channels=["pos", "ecom"]):
             return
 
         tenant = self.ctx.pick_tenant(self.rng)

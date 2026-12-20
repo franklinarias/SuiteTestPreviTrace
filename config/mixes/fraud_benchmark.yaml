@@ -1,0 +1,79 @@
+name: fraud_benchmark
+description: "Benchmark completo de detección: ejerce los 39 escenarios (obvious, stealth, evasive y negative_control) en todos los canales"
+actors:
+  card_authorizer:
+    weight: 35
+    channels: {pos: 0.45, ecom: 0.55}
+    edge_tokenize_ratio: 0.15
+    idempotency_replay_ratio: 0.03
+  atm_network:
+    weight: 10
+    pin_fail_ratio: 0.15
+  digital_banking:
+    weight: 30
+    flow: {login: 0.35, transfer: 0.45, device_change: 0.10, sensitive_change: 0.10}
+    verify_beneficiary_ratio: 0.85
+  onboarding:
+    weight: 10
+  core_cdc:
+    weight: 10
+    duplicate_ratio: 0.08
+  backoffice:
+    weight: 5
+    think_time_s: [1.0, 3.0]
+fraud:
+  global_ratio: 0.35
+  patterns:
+    # 10 clásicos
+    - card_testing
+    - atm_pin_bruteforce
+    - ato_transfer
+    - mule_ring
+    - velocity_burst
+    - high_risk_mcc_and_ip
+    - ecom_high_value
+    - a2a_high_value_mule
+    - cross_border_zscore
+    - native_signals_attack
+    # Evasión / Structuring
+    - structuring_a2a_below_5k
+    - structuring_ecom_below_1500
+    - slow_drip_card_testing
+    - stealth_mule_ring
+    - device_ip_rotation_ato
+    # Geo-velocidad, tiempo y cross-channel
+    - impossible_travel_card
+    - impossible_travel_login
+    - nocturnal_high_amount
+    - ecom_test_then_atm_cashout
+    - multi_mcc_burst
+    # Onboarding e identidad sintética
+    - synthetic_id_farm
+    - new_account_instant_drain
+    - onboarding_velocity_burst
+    # Tarjetas avanzadas POS + ECOM
+    - bin_enumeration_attack
+    - pos_card_cloning
+    - pos_high_risk_mcc
+    - card_testing_stealth
+    - velocity_burst_stealth
+    # Banca digital, APP scams y grafos
+    - bec_app_scam
+    - fan_out_layering
+    - fan_in_consolidation
+    - beneficiary_enumeration
+    - credential_stuffing_login
+    - sim_swap_full_ato
+    # Core CDC
+    - cdc_delayed_burst
+    # Controles negativos (FPR <= 2%)
+    - neg_legit_traveler
+    - neg_quincena_payroll
+    - neg_family_shared_device
+    - neg_recurring_high_ticket
+population:
+  customers: 10000
+  seed: 2026
+tenants:
+  count: 1
+  distribution: uniform

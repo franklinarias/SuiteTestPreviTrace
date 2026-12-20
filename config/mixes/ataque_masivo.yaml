@@ -23,7 +23,27 @@ actors:
     think_time_s: [1.0, 3.0]
 fraud:
   global_ratio: 0.20
-  patterns: [card_testing, atm_pin_bruteforce, ato_transfer, mule_ring, velocity_burst, high_risk_mcc_and_ip]
+  patterns:
+    - card_testing
+    - card_testing_stealth
+    - atm_pin_bruteforce
+    - ato_transfer
+    - sim_swap_full_ato
+    - mule_ring
+    - stealth_mule_ring
+    - velocity_burst
+    - velocity_burst_stealth
+    - high_risk_mcc_and_ip
+    - structuring_a2a_below_5k
+    - structuring_ecom_below_1500
+    - impossible_travel_card
+    - impossible_travel_login
+    - synthetic_id_farm
+    - bin_enumeration_attack
+    - fan_out_layering
+    - cdc_delayed_burst
+    - neg_legit_traveler
+    - neg_quincena_payroll
 population:
   customers: 50000
   seed: 911

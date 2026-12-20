@@ -1,0 +1,120 @@
+# Escenarios avanzados de tarjetas POS + ECOM (CardAuthorizerUser)
+patterns:
+  bin_enumeration_attack:
+    description: "Ataque de enumeración de BIN: mismo pan_bin con últimos 4 dígitos secuenciales"
+    typology: velocity
+    channels: [ecom]
+    difficulty: stealth
+    rule_family: velocity
+    weight: 12
+    is_negative_control: false
+    actor_scope: single_customer
+    expected_actions: ["CHALLENGE", "REVIEW", "BLOCK"]
+    expected_rule_ids: []
+    steps:
+      - action: card_auth
+        channel: ecom
+        repeat: 8
+        pan_bin: "$pan_bin"
+        pan_last4_seq: true
+        amount: {min: 1.00, max: 3.00}
+        ip_address: "$ip_address"
+        occurred_at_offset_s: -24
+        occurred_at_step_s: 3
+        external_scores: {profile: "normal"}
+        extra_metadata: {attack_type: "bin_enumeration"}
+        track: "last"
+
+  pos_card_cloning:
+    description: "Clonación física POS: dos compras presenciales casi simultáneas en comercios y países distintos"
+    typology: geo_velocity
+    channels: [pos]
+    difficulty: stealth
+    rule_family: velocity
+    weight: 12
+    is_negative_control: false
+    actor_scope: single_customer
+    expected_actions: ["REVIEW", "BLOCK"]
+    expected_rule_ids: []
+    steps:
+      - action: card_auth
+        channel: pos
+        country_code: "PA"
+        distinct_merchants: true
+        amount: {min: 60.00, max: 220.00}
+        occurred_at_offset_s: 0
+        external_scores: {profile: "normal"}
+        track: false
+      - action: card_auth
+        channel: pos
+        country_code: "CO"
+        distinct_merchants: true
+        amount: {min: 120.00, max: 450.00}
+        occurred_at_offset_s: 5
+        external_scores: {profile: "normal"}
+        extra_metadata: {clone_suspect: true}
+        track: true
+
+  pos_high_risk_mcc:
+    description: "Compra POS presencial en MCC de alto riesgo (7995/6051) con monto elevado"
+    typology: score
+    channels: [pos]
+    difficulty: obvious
+    rule_family: score
+    weight: 12
+    is_negative_control: false
+    actor_scope: single_customer
+    expected_actions: ["REVIEW", "BLOCK"]
+    expected_rule_ids: []
+    steps:
+      - action: card_auth
+        channel: pos
+        mcc: ["7995", "6051"]
+        amount: {min: 1500.00, max: 4200.00}
+        country_code: "PA"
+        external_scores: {profile: "high", vaa_min: 85, vaa_max: 96}
+        track: true
+
+  card_testing_stealth:
+    description: "Card testing puro (sin inflar VAA): ráfaga de micro-autorizaciones ECOM ($1-$5) con profile=normal"
+    typology: velocity
+    channels: [ecom]
+    difficulty: stealth
+    rule_family: velocity
+    weight: 14
+    is_negative_control: false
+    actor_scope: single_customer
+    expected_actions: ["CHALLENGE", "REVIEW", "BLOCK"]
+    expected_rule_ids: []
+    steps:
+      - action: card_auth
+        channel: ecom
+        repeat: {min: 6, max: 12}
+        amount: {min: 1.00, max: 5.00}
+        occurred_at_offset_s: -30
+        occurred_at_step_s: 3
+        external_scores: {profile: "normal"}
+        extra_metadata: {stealth_velocity: true}
+        track: "last"
+
+  velocity_burst_stealth:
+    description: "Velocity burst puro (sin inflar VAA): ráfaga rápida de 8 compras ECOM altas con profile=normal"
+    typology: velocity
+    channels: [ecom]
+    difficulty: stealth
+    rule_family: velocity
+    weight: 12
+    is_negative_control: false
+    actor_scope: single_customer
+    expected_actions: ["REVIEW", "BLOCK", "CHALLENGE"]
+    expected_rule_ids: []
+    steps:
+      - action: card_auth
+        channel: ecom
+        repeat: 8
+        amount: {min: 800.00, max: 1400.00}
+        occurred_at_offset_s: -24
+        occurred_at_step_s: 3
+        external_scores: {profile: "normal"}
+        extra_metadata: {stealth_velocity: true}
+        track: "last"

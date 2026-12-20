@@ -36,6 +36,7 @@ from stress.settings import (
     load_mix,
     load_scenarios,
     load_slos,
+    validate_fraud_patterns_dict,
 )
 from stress.web.job_manager import JobManager
 from stress.web.schemas import (
@@ -115,6 +116,10 @@ def _validate_yaml_content(rel_path: str, content: str) -> dict[str, Any]:
                 raise ValueError("'profiles' debe ser un mapping.")
             for prof in profiles_raw.values():
                 SLOProfile.model_validate(prof)
+        elif norm == "fraud_patterns.yaml" or norm.startswith("fraud_patterns/"):
+            schema_name = "FraudPatternsCatalog"
+            pats_raw = parsed.get("patterns", parsed)
+            validate_fraud_patterns_dict(pats_raw)
         elif norm.startswith("scenarios/"):
             schema_name = "ScenariosCatalog"
             sc_raw = parsed.get("scenarios", parsed)
@@ -131,18 +136,23 @@ def _validate_yaml_content(rel_path: str, content: str) -> dict[str, Any]:
 
 def _extract_validator_highlights(validators: list[dict[str, Any]]) -> dict[str, Any]:
     detection_recall: float | None = None
+    detection_fpr: float | None = None
     idempotency_passed: bool | None = None
     all_passed = True
     for v in validators or []:
         if v.get("passed") is False:
             all_passed = False
         chk = v.get("check")
-        if chk == "detection" and v.get("overall_recall_pct") is not None:
-            detection_recall = float(v["overall_recall_pct"])
+        if chk == "detection":
+            if v.get("overall_recall_pct") is not None:
+                detection_recall = float(v["overall_recall_pct"])
+            if v.get("fpr_pct") is not None:
+                detection_fpr = float(v["fpr_pct"])
         elif chk == "idempotency":
             idempotency_passed = bool(v.get("passed"))
     return {
         "detection_recall_pct": detection_recall,
+        "detection_fpr_pct": detection_fpr,
         "idempotency_passed": idempotency_passed,
         "all_passed": all_passed if validators else None,
         "count": len(validators or []),
@@ -321,14 +331,17 @@ def create_web_app(results_dir: Path | None = None) -> FastAPI:
         recent_429 = sum(int((s.get("global_metrics") or {}).get("http_429_count", 0) or 0) for s in recent_window)
 
         latest_fraud_recall: float | None = None
+        latest_fraud_fpr: float | None = None
         latest_idempotency: bool | None = None
         for s in summaries:
             vh = _extract_validator_highlights(s.get("validators", []))
             if latest_fraud_recall is None and vh["detection_recall_pct"] is not None:
                 latest_fraud_recall = vh["detection_recall_pct"]
+            if latest_fraud_fpr is None and vh["detection_fpr_pct"] is not None:
+                latest_fraud_fpr = vh["detection_fpr_pct"]
             if latest_idempotency is None and vh["idempotency_passed"] is not None:
                 latest_idempotency = vh["idempotency_passed"]
-            if latest_fraud_recall is not None and latest_idempotency is not None:
+            if latest_fraud_recall is not None and latest_fraud_fpr is not None and latest_idempotency is not None:
                 break
 
         latest_summary = summaries[0] if summaries else None
@@ -387,6 +400,7 @@ def create_web_app(results_dir: Path | None = None) -> FastAPI:
                 "best_tps": best_tps,
                 "latest": latest_block,
                 "latest_fraud_recall_pct": latest_fraud_recall,
+                "latest_fraud_fpr_pct": latest_fraud_fpr,
                 "latest_idempotency_passed": latest_idempotency,
                 "recent_http_5xx": recent_5xx,
                 "recent_http_429": recent_429,

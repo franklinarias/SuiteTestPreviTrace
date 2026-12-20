@@ -1,0 +1,130 @@
+# Escenario Core CDC + Controles Negativos (FPR <= 2%, deben devolver APPROVE)
+patterns:
+  cdc_delayed_burst:
+    description: "Ráfaga post-transaccional vía Core CDC (/v1/decisions/ingest-async) con duplicados intencionales y riesgo"
+    typology: velocity
+    channels: [cdc]
+    difficulty: stealth
+    rule_family: velocity
+    weight: 12
+    is_negative_control: false
+    actor_scope: single_customer
+    expected_actions: ["REVIEW", "BLOCK", "CHALLENGE"]
+    expected_rule_ids: []
+    steps:
+      - action: cdc_ingest
+        channel: pos
+        repeat: 5
+        amount: {min: 1200.00, max: 3200.00}
+        occurred_at_offset_s: -120
+        occurred_at_step_s: 15
+        duplicate_ratio: 0.40
+        external_scores: {profile: "high", vaa_min: 80, vaa_max: 92}
+        extra_metadata: {cdc_scenario: "delayed_burst"}
+        track: "last"
+
+  # --- Controles Negativos (Ground Truth = APPROVE, miden False Positive Rate) ---
+  neg_legit_traveler:
+    description: "Control negativo: cliente premium viajando en US comprando hotel/aerolínea (debe aprobar)"
+    typology: negative_control
+    channels: [pos, ecom]
+    difficulty: negative_control
+    rule_family: negative
+    weight: 15
+    is_negative_control: true
+    actor_scope: single_customer
+    expected_actions: ["APPROVE"]
+    expected_rule_ids: []
+    steps:
+      - action: card_auth
+        channel: pos
+        customer_segment: "premium"
+        mcc: "7011"
+        country_code: "US"
+        amount: {min: 180.00, max: 650.00}
+        external_scores: {profile: "normal"}
+        is_negative_control: true
+        expected_actions: ["APPROVE"]
+        extra_metadata: {negative_control: "legit_traveler"}
+        track: false
+
+  neg_quincena_payroll:
+    description: "Control negativo: pico legítimo de quincena (supermercado + retiro ATM moderado)"
+    typology: negative_control
+    channels: [pos, ecom, atm]
+    difficulty: negative_control
+    rule_family: negative
+    weight: 15
+    is_negative_control: true
+    actor_scope: single_customer
+    expected_actions: ["APPROVE"]
+    expected_rule_ids: []
+    steps:
+      - action: card_auth
+        channel: pos
+        mcc: "5411"
+        country_code: "PA"
+        amount: {min: 65.00, max: 220.00}
+        external_scores: {profile: "normal"}
+        is_negative_control: true
+        expected_actions: ["APPROVE"]
+        extra_metadata: {negative_control: "quincena_supermarket"}
+        track: false
+      - action: atm_event
+        event_type: card_auth
+        amount: {min: 60.00, max: 200.00}
+        external_scores: {profile: "normal"}
+        is_negative_control: true
+        expected_actions: ["APPROVE"]
+        extra_metadata: {negative_control: "quincena_atm"}
+        track: false
+
+  neg_family_shared_device:
+    description: "Control negativo: 2 clientes legítimos compartiendo Wi-Fi/dispositivo familiar"
+    typology: negative_control
+    channels: [mobile_app, web]
+    difficulty: negative_control
+    rule_family: negative
+    weight: 12
+    is_negative_control: true
+    actor_scope: multi_customer_same_device
+    expected_actions: ["APPROVE"]
+    expected_rule_ids: []
+    steps:
+      - action: digital_event
+        event_type: login
+        channel: mobile_app
+        repeat: 2
+        new_customer_per_iteration: true
+        device_id: "$device_id"
+        ip_address: "$customer_ip"
+        country_code: "PA"
+        external_scores: {profile: "normal"}
+        is_negative_control: true
+        expected_actions: ["APPROVE"]
+        extra_metadata: {negative_control: "family_shared_device"}
+        track: false
+
+  neg_recurring_high_ticket:
+    description: "Control negativo: cliente pyme estable realizando pagos recurrentes moderados/altos"
+    typology: negative_control
+    channels: [mobile_app, web, ecom]
+    difficulty: negative_control
+    rule_family: negative
+    weight: 12
+    is_negative_control: true
+    actor_scope: single_customer
+    expected_actions: ["APPROVE"]
+    expected_rule_ids: []
+    steps:
+      - action: digital_event
+        event_type: a2a_transfer
+        channel: web
+        customer_segment: "pyme"
+        country_code: "PA"
+        amount: {min: 600.00, max: 1400.00}
+        external_scores: {profile: "normal"}
+        is_negative_control: true
+        expected_actions: ["APPROVE"]
+        extra_metadata: {negative_control: "pyme_recurring_high_ticket", is_first_payment: false}
+        track: false

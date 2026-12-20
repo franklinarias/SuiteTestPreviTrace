@@ -1,100 +1,290 @@
-# Catálogo parametrizable de patrones de fraude inyectados durante las pruebas.
+# Catálogo declarativo v2 de patrones de fraude (DSL YAML).
+# Nota sobre scores externos: los patrones clásicos (card_testing, velocity_burst) usan
+# external_scores.profile=high (vaa 80-96) para probar detección compuesta; atm_pin_bruteforce
+# y mule_ring usan profile=normal para aislar correlación temporal y grafo.
 patterns:
   card_testing:
-    description: "Ráfaga de micro-autorizaciones ECOM ($1-$5) con el mismo pan_token"
+    description: "Ráfaga de micro-autorizaciones ECOM ($1-$5) con el mismo pan_token (modo compuesto: vaa 80-96)"
+    typology: velocity
+    channels: [ecom]
+    difficulty: obvious
+    rule_family: velocity
     weight: 25
-    burst_count_min: 6
-    burst_count_max: 15
-    amount_min: 1.00
-    amount_max: 5.00
-    vaa_min: 80
-    vaa_max: 96
+    is_negative_control: false
+    actor_scope: single_customer
     expected_actions: ["CHALLENGE", "REVIEW", "BLOCK"]
+    expected_rule_ids: []
+    steps:
+      - action: card_auth
+        channel: ecom
+        repeat: {min: 6, max: 15}
+        amount: {min: 1.00, max: 5.00}
+        external_scores: {profile: "high", vaa_min: 80, vaa_max: 96, mc_di: 840, device_risk: 0.88}
+        track: "last"
 
   atm_pin_bruteforce:
-    description: "3 intentos atm_pin_fail seguidos de retiro ATM (activa future_correlation_jobs)"
+    description: "3 intentos atm_pin_fail seguidos de retiro ATM (correlación temporal pura, sin inflar vaa)"
+    typology: velocity
+    channels: [atm]
+    difficulty: stealth
+    rule_family: correlation
     weight: 20
-    pin_fail_count: 3
-    withdrawal_amount_min: 300.00
-    withdrawal_amount_max: 1500.00
-    delay_before_withdrawal_s: 1.5
+    is_negative_control: false
+    actor_scope: single_customer
     expected_actions: ["REVIEW", "BLOCK", "CHALLENGE"]
+    expected_rule_ids: []
+    steps:
+      - action: atm_event
+        event_type: atm_pin_fail
+        repeat: 3
+        external_scores: {profile: "normal"}
+        track: false
+      - action: atm_event
+        event_type: card_auth
+        amount: {min: 300.00, max: 1500.00}
+        delay_s: 1.5
+        external_scores: {profile: "normal"}
+        track: true
 
   ato_transfer:
     description: "Login desde emulador/dispositivo nuevo -> device_change -> sensitive_data_change -> A2A alto monto"
+    typology: ato
+    channels: [mobile_app, web]
+    difficulty: obvious
+    rule_family: correlation
     weight: 20
-    amount_min: 5200.00
-    amount_max: 14500.00
-    device_risk: 0.95
-    vaa_min: 85
-    vaa_max: 98
+    is_negative_control: false
+    actor_scope: single_customer
     expected_actions: ["BLOCK", "REVIEW"]
+    expected_rule_ids: []
+    steps:
+      - action: telemetry_session
+        channel: mobile_app
+        session_id: "$session_id"
+        device_id: "$device_id"
+        is_emulator: true
+        is_rooted: true
+        track: false
+      - action: digital_event
+        event_type: login
+        channel: mobile_app
+        session_id: "$session_id"
+        device_id: "$device_id"
+        external_scores: {profile: "high", vaa_min: 85, vaa_max: 98, device_risk: 0.95}
+        track: false
+      - action: digital_event
+        event_type: device_change
+        channel: mobile_app
+        session_id: "$session_id"
+        device_id: "$device_id"
+        external_scores: {profile: "high", vaa_min: 85, vaa_max: 98, device_risk: 0.95}
+        track: false
+      - action: digital_event
+        event_type: sensitive_data_change
+        channel: mobile_app
+        session_id: "$session_id"
+        device_id: "$device_id"
+        external_scores: {profile: "high", vaa_min: 85, vaa_max: 98, device_risk: 0.95}
+        track: false
+      - action: verify_beneficiary
+        channel: mobile_app
+        force_beneficiary_mismatch: true
+        amount: {min: 5200.00, max: 14500.00}
+        track: false
+      - action: digital_event
+        event_type: a2a_transfer
+        channel: mobile_app
+        session_id: "$session_id"
+        device_id: "$device_id"
+        amount: {min: 5200.00, max: 14500.00}
+        beneficiary_bank_code: "$beneficiary_bank"
+        beneficiary_account: "$beneficiary_account"
+        beneficiary_name: "$beneficiary_name"
+        external_scores: {profile: "high", vaa_min: 85, vaa_max: 98, device_risk: 0.95}
+        extra_metadata: {is_first_payment: true}
+        track: true
 
   mule_ring:
-    description: "Múltiples cuentas transfiriendo al mismo beneficiario mula desde dispositivo compartido"
+    description: "Múltiples cuentas transfiriendo al mismo beneficiario mula desde dispositivo compartido (grafo/velocidad)"
+    typology: graph
+    channels: [mobile_app, web]
+    difficulty: stealth
+    rule_family: graph
     weight: 15
-    ring_size: 5
-    amount_min: 1800.00
-    amount_max: 6500.00
+    is_negative_control: false
+    actor_scope: multi_customer_same_beneficiary
     expected_actions: ["REVIEW", "BLOCK"]
+    expected_rule_ids: []
+    steps:
+      - action: digital_event
+        event_type: a2a_transfer
+        channel: mobile_app
+        repeat: 5
+        new_customer_per_iteration: true
+        device_id: "$device_id"
+        beneficiary_bank_code: "BANISTMO"
+        beneficiary_account: "$mule_account"
+        beneficiary_name: "Cuenta Receptora Anillo"
+        amount: {min: 1800.00, max: 6500.00}
+        external_scores: {profile: "high", vaa_min: 78, vaa_max: 92}
+        extra_metadata: {is_first_payment: true}
+        track: "all"
 
   velocity_burst:
-    description: "Cliente generando ráfaga rápida de transacciones de alto monto"
+    description: "Cliente generando ráfaga rápida de transacciones de alto monto (modo compuesto: vaa 82-95)"
+    typology: velocity
+    channels: [ecom]
+    difficulty: obvious
+    rule_family: velocity
     weight: 10
-    burst_count: 8
-    amount_min: 1600.00
-    amount_max: 4200.00
-    vaa_min: 82
-    vaa_max: 95
+    is_negative_control: false
+    actor_scope: single_customer
     expected_actions: ["REVIEW", "BLOCK", "CHALLENGE"]
+    expected_rule_ids: []
+    steps:
+      - action: card_auth
+        channel: ecom
+        repeat: 8
+        amount: {min: 1600.00, max: 4200.00}
+        external_scores: {profile: "high", vaa_min: 82, vaa_max: 95, mc_di: 850, device_risk: 0.85}
+        track: "last"
 
   high_risk_mcc_and_ip:
     description: "Transacción ECOM con MCC de alto riesgo (7995/6051) e IP en lista bloqueada"
+    typology: score
+    channels: [ecom]
+    difficulty: obvious
+    rule_family: score
     weight: 10
-    amount_min: 1800.00
-    amount_max: 5000.00
-    mccs: ["7995", "6051", "5967"]
-    blocked_ips: ["198.51.100.42", "203.0.113.77", "198.51.100.66"]
+    is_negative_control: false
+    actor_scope: single_customer
     expected_actions: ["BLOCK", "REVIEW"]
+    expected_rule_ids: []
+    steps:
+      - action: card_auth
+        channel: ecom
+        amount: {min: 1800.00, max: 5000.00}
+        mcc: ["7995", "6051", "5967"]
+        ip_address: ["198.51.100.42", "203.0.113.77", "198.51.100.66"]
+        external_scores: {profile: "custom", vaa: 92, mc_di: 890, device_risk: 0.90}
+        track: true
 
   # --- Patrones alineados exactamente a las reglas reales desplegadas en demo.previtrace.com ---
   ecom_high_value:
     description: "Escenario A: ECOM >= $1500 USD (dispara qa_ecom_card_rules -> REVIEW, + control negativo < $1500)"
+    typology: amount
+    channels: [ecom]
+    difficulty: obvious
+    rule_family: amount
     weight: 30
-    amount_min: 1550.00
-    amount_max: 4500.00
-    control_amount_min: 45.00
-    control_amount_max: 250.00
-    mcc: "5944"
-    country_code: "US"
-    ip_address: "198.51.100.42"
+    is_negative_control: false
+    actor_scope: single_customer
     expected_actions: ["REVIEW", "BLOCK"]
+    expected_rule_ids: []
+    steps:
+      - action: card_auth
+        channel: ecom
+        amount: {min: 45.00, max: 250.00}
+        mcc: "5944"
+        country_code: "PA"
+        ip_address: "198.51.100.42"
+        external_scores: {profile: "normal"}
+        is_negative_control: true
+        expected_actions: ["APPROVE"]
+        extra_metadata: {scenario_ref: "A_control_negative"}
+        track: false
+      - action: card_auth
+        channel: ecom
+        amount: {min: 1550.00, max: 4500.00}
+        mcc: "5944"
+        country_code: "US"
+        ip_address: "198.51.100.42"
+        external_scores: {profile: "high", vaa_min: 80, vaa_max: 95}
+        extra_metadata: {scenario_ref: "A_ecom_high_value"}
+        track: true
 
   a2a_high_value_mule:
     description: "Escenario B: A2A mobile_app >= $5000 USD hacia DEMO-MULE-9900 (dispara qa_mobile_a2a_rules -> BLOCK)"
+    typology: amount
+    channels: [mobile_app]
+    difficulty: obvious
+    rule_family: amount
     weight: 25
-    amount_min: 5200.00
-    amount_max: 12000.00
-    beneficiary_account: "DEMO-MULE-9900"
-    beneficiary_name: "Cuenta Mula Demo"
-    beneficiary_bank_code: "001"
-    ip_address: "203.0.113.77"
+    is_negative_control: false
+    actor_scope: single_customer
     expected_actions: ["BLOCK", "REVIEW"]
+    expected_rule_ids: []
+    steps:
+      - action: digital_event
+        event_type: a2a_transfer
+        channel: mobile_app
+        amount: {min: 5200.00, max: 12000.00}
+        beneficiary_bank_code: "001"
+        beneficiary_account: "DEMO-MULE-9900"
+        beneficiary_name: "Cuenta Mula Demo"
+        ip_address: "203.0.113.77"
+        country_code: "PA"
+        external_scores: {profile: "high", vaa_min: 82, vaa_max: 96}
+        extra_metadata: {is_first_payment: true, scenario_ref: "B_a2a_high_value_mule"}
+        track: true
 
   cross_border_zscore:
     description: "Escenario C: Warmup con varianza ($40/$55/$70) + ECOM internacional (US) >= $2000 (cross_border_high_amount_block)"
+    typology: geo_velocity
+    channels: [ecom]
+    difficulty: stealth
+    rule_family: zscore
     weight: 20
-    warmup_amounts: [40.00, 55.00, 70.00]
-    attack_amount_min: 1800.00
-    attack_amount_max: 3500.00
-    country_code: "US"
+    is_negative_control: false
+    actor_scope: single_customer
     expected_actions: ["BLOCK", "REVIEW"]
+    expected_rule_ids: []
+    steps:
+      - action: card_auth
+        channel: ecom
+        customer_pool_max: 20
+        amount: [40.00, 55.00, 70.00]
+        country_code: "PA"
+        external_scores: {profile: "normal"}
+        is_negative_control: true
+        expected_actions: ["APPROVE"]
+        extra_metadata: {scenario_ref: "C_zscore_warmup"}
+        track: false
+      - action: card_auth
+        channel: ecom
+        amount: {min: 1800.00, max: 3500.00}
+        country_code: "US"
+        external_scores: {profile: "high", vaa_min: 80, vaa_max: 95}
+        extra_metadata: {scenario_ref: "C_cross_border_zscore"}
+        track: true
 
   native_signals_attack:
     description: "Escenario D: Sesión emulador/rooted (/v1/telemetry/sessions) + MCC alto riesgo + IP bloqueada"
+    typology: ato
+    channels: [ecom]
+    difficulty: obvious
+    rule_family: score
     weight: 25
-    amount_min: 1650.00
-    amount_max: 4800.00
-    mccs: ["7995", "6051"]
-    blocked_ips: ["198.51.100.42", "203.0.113.77"]
+    is_negative_control: false
+    actor_scope: single_customer
     expected_actions: ["REVIEW", "BLOCK", "CHALLENGE"]
+    expected_rule_ids: []
+    steps:
+      - action: telemetry_session
+        channel: ecom
+        session_id: "$session_id"
+        device_id: "$device_id"
+        is_emulator: true
+        is_rooted: true
+        track: false
+      - action: card_auth
+        channel: ecom
+        session_id: "$session_id"
+        device_id: "$device_id"
+        amount: {min: 1650.00, max: 4800.00}
+        mcc: ["7995", "6051"]
+        ip_address: ["198.51.100.42", "203.0.113.77"]
+        country_code: "US"
+        external_scores: {profile: "custom", vaa: 91, mc_di: 880, device_risk: 0.94}
+        extra_metadata: {scenario_ref: "D_native_signals"}
+        track: true

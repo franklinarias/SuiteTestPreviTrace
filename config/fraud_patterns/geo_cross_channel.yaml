@@ -1,0 +1,130 @@
+# Escenarios de geo-velocidad, horario nocturno y cross-channel (dificultad: stealth)
+patterns:
+  impossible_travel_card:
+    description: "Compra POS en PA y 10s después en US con la misma tarjeta (scores normales)"
+    typology: geo_velocity
+    channels: [pos]
+    difficulty: stealth
+    rule_family: velocity
+    weight: 15
+    is_negative_control: false
+    actor_scope: single_customer
+    expected_actions: ["REVIEW", "BLOCK", "CHALLENGE"]
+    expected_rule_ids: []
+    shared_vars:
+      merchant_country_b: "US"
+    steps:
+      - action: card_auth
+        channel: pos
+        country_code: "PA"
+        amount: {min: 40.00, max: 120.00}
+        external_scores: {profile: "normal"}
+        occurred_at_offset_s: 0
+        track: false
+      - action: card_auth
+        channel: pos
+        country_code: "$merchant_country_b"
+        amount: {min: 80.00, max: 250.00}
+        external_scores: {profile: "normal"}
+        occurred_at_offset_s: 10
+        delay_s: 0.1
+        track: true
+
+  impossible_travel_login:
+    description: "Login digital desde PA y en < 60s login desde US con distinta IP"
+    typology: geo_velocity
+    channels: [mobile_app, web]
+    difficulty: stealth
+    rule_family: velocity
+    weight: 12
+    is_negative_control: false
+    actor_scope: single_customer
+    expected_actions: ["REVIEW", "BLOCK", "CHALLENGE"]
+    expected_rule_ids: []
+    steps:
+      - action: digital_event
+        event_type: login
+        channel: mobile_app
+        country_code: "PA"
+        ip_address: "172.16.10.10"
+        external_scores: {profile: "normal"}
+        occurred_at_offset_s: 0
+        track: false
+      - action: digital_event
+        event_type: login
+        channel: web
+        country_code: "US"
+        ip_address: "198.51.100.88"
+        external_scores: {profile: "normal"}
+        occurred_at_offset_s: 45
+        track: true
+
+  nocturnal_high_amount:
+    description: "Compra de alto monto fijada entre 02:00 y 04:00 AM hora local (UTC-5)"
+    typology: amount
+    channels: [ecom, pos]
+    difficulty: stealth
+    rule_family: amount
+    weight: 10
+    is_negative_control: false
+    actor_scope: single_customer
+    expected_actions: ["REVIEW", "BLOCK", "CHALLENGE"]
+    expected_rule_ids: []
+    steps:
+      - action: card_auth
+        channel: ecom
+        amount: {min: 1800.00, max: 4500.00}
+        country_code: "PA"
+        occurred_at_local_hour: {min: 2, max: 4}
+        external_scores: {profile: "normal"}
+        extra_metadata: {time_anomaly: "nocturnal_02_04"}
+        track: true
+
+  ecom_test_then_atm_cashout:
+    description: "Cross-channel: micro-test ECOM ($1-$4) seguido de retiro ATM alto ($900-$1,500)"
+    typology: velocity
+    channels: [ecom, atm]
+    difficulty: stealth
+    rule_family: correlation
+    weight: 12
+    is_negative_control: false
+    actor_scope: single_customer
+    expected_actions: ["REVIEW", "BLOCK", "CHALLENGE"]
+    expected_rule_ids: []
+    steps:
+      - action: card_auth
+        channel: ecom
+        repeat: 2
+        amount: {min: 1.00, max: 4.00}
+        occurred_at_offset_s: -60
+        occurred_at_step_s: 15
+        external_scores: {profile: "normal"}
+        track: false
+      - action: atm_event
+        event_type: card_auth
+        amount: {min: 900.00, max: 1500.00}
+        occurred_at_offset_s: 0
+        external_scores: {profile: "normal"}
+        extra_metadata: {cross_channel: "ecom_to_atm"}
+        track: true
+
+  multi_mcc_burst:
+    description: "Misma tarjeta usada en 5 MCC distintos en pocos segundos"
+    typology: velocity
+    channels: [pos, ecom]
+    difficulty: stealth
+    rule_family: velocity
+    weight: 12
+    is_negative_control: false
+    actor_scope: single_customer
+    expected_actions: ["REVIEW", "BLOCK", "CHALLENGE"]
+    expected_rule_ids: []
+    steps:
+      - action: card_auth
+        channel: pos
+        distinct_mccs: ["5411", "5541", "5732", "5812", "7011"]
+        amount: {min: 35.00, max: 180.00}
+        occurred_at_offset_s: -20
+        occurred_at_step_s: 4
+        external_scores: {profile: "normal"}
+        track: "last"

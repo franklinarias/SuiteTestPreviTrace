@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, Field
@@ -167,8 +167,116 @@ def load_slos(config_dir: Path = CONFIG_DIR) -> dict[str, SLOProfile]:
     return {k: SLOProfile.model_validate(v) for k, v in raw.items()}
 
 
+VALID_STEP_ACTIONS = (
+    "card_auth",
+    "atm_event",
+    "digital_event",
+    "verify_beneficiary",
+    "telemetry_session",
+    "onboarding",
+    "cdc_ingest",
+)
+
+
+class FraudStepSpec(BaseModel):
+    action: Literal[
+        "card_auth",
+        "atm_event",
+        "digital_event",
+        "verify_beneficiary",
+        "telemetry_session",
+        "onboarding",
+        "cdc_ingest",
+    ]
+    channel: str | None = None
+    event_type: str | None = None
+    repeat: int | dict[str, int] = 1
+    delay_s: float = Field(default=0.0, ge=0.0)
+    occurred_at_offset_s: int | float | None = None
+    occurred_at_step_s: int | float = 0
+    occurred_at_local_hour: int | list[int] | dict[str, int] | None = None
+    amount: float | int | list[float] | dict[str, float] | None = None
+    country_code: str | None = None
+    mcc: str | list[str] | None = None
+    distinct_mccs: list[str] | None = None
+    merchant_id: str | None = None
+    ip_address: str | list[str] | None = None
+    device_id: str | None = None
+    session_id: str | None = None
+    customer_id: str | None = None
+    account_id: str | None = None
+    customer_pool_max: int | None = None
+    customer_segment: str | None = None
+    pan_bin: str | None = None
+    pan_last4_seq: bool = False
+    beneficiary_bank_code: str | None = None
+    beneficiary_account: str | None = None
+    beneficiary_name: str | None = None
+    force_beneficiary_mismatch: bool = False
+    is_emulator: bool = False
+    is_rooted: bool = False
+    vpn_detected: bool | None = None
+    external_scores: dict[str, Any] | None = None
+    track: bool | Literal["last", "all", "none"] = True
+    is_negative_control: bool = False
+    expected_actions: list[str] | None = None
+    expected_rule_ids: list[str] | None = None
+    duplicate_ratio: float = Field(default=0.0, ge=0.0, le=1.0)
+    extra_metadata: dict[str, Any] = Field(default_factory=dict)
+    new_customer_per_iteration: bool = False
+    new_beneficiary_per_iteration: bool = False
+    rotate_device_ip: bool = False
+    distinct_merchants: bool = False
+
+    model_config = {"extra": "allow"}
+
+
+class FraudPatternSpec(BaseModel):
+    description: str = ""
+    typology: str = "generic"
+    channels: list[str] = Field(default_factory=list)
+    difficulty: Literal["obvious", "stealth", "evasive", "negative_control"] = "obvious"
+    rule_family: str = "generic"
+    weight: float = Field(default=10.0, gt=0)
+    is_negative_control: bool = False
+    actor_scope: Literal[
+        "single_customer",
+        "multi_customer_same_device",
+        "multi_customer_same_beneficiary",
+        "fan_out_beneficiaries",
+        "fan_in_account",
+    ] = "single_customer"
+    expected_actions: list[str] = Field(default_factory=lambda: ["REVIEW", "BLOCK", "CHALLENGE"])
+    expected_rule_ids: list[str] = Field(default_factory=list)
+    shared_vars: dict[str, Any] = Field(default_factory=dict)
+    steps: list[FraudStepSpec] = Field(default_factory=list)
+
+    model_config = {"extra": "allow"}
+
+
+def validate_fraud_patterns_dict(raw_patterns: dict[str, Any]) -> dict[str, Any]:
+    """Validate a raw patterns mapping against FraudPatternSpec and return normalized dicts."""
+    if not isinstance(raw_patterns, dict):
+        raise ValueError("'patterns' must be a YAML mapping.")
+    validated: dict[str, Any] = {}
+    for name, cfg in raw_patterns.items():
+        if not isinstance(cfg, dict):
+            raise ValueError(f"Fraud pattern '{name}' must be a mapping.")
+        spec = FraudPatternSpec.model_validate(cfg)
+        validated[str(name)] = spec.model_dump()
+    return validated
+
+
 def load_fraud_patterns(config_dir: Path = CONFIG_DIR) -> dict[str, Any]:
-    return dict(_read_yaml(config_dir / "fraud_patterns.yaml").get("patterns", {}))
+    raw: dict[str, Any] = {}
+    main_file = config_dir / "fraud_patterns.yaml"
+    if main_file.is_file():
+        raw.update(_read_yaml(main_file).get("patterns", {}) or {})
+    extra_dir = config_dir / "fraud_patterns"
+    if extra_dir.is_dir():
+        for yaml_file in sorted(extra_dir.glob("*.yaml")):
+            raw.update(_read_yaml(yaml_file).get("patterns", {}) or {})
+    return validate_fraud_patterns_dict(raw)
 
 
 def load_environment(env_name: str, config_dir: Path = CONFIG_DIR) -> EnvironmentConfig:

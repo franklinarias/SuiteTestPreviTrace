@@ -449,4 +449,84 @@ def test_phase6_timeseries_performance_large_run(tmp_path: Path) -> None:
     assert cached_ms < 50.0
 
 
+def test_phase4_report_confusion_matrix_coverage_and_web_fpr(tmp_path: Path) -> None:
+    from stress.datagen.fraud import FraudManifestRecorder
+    from stress.report.html_report import render_html_report
+    from stress.validate import validate_fraud_detection
+
+    run_dir = _make_sample_run(tmp_path, "20261220_150000_S04_det", rps=35.0, p99=62.0, passed=True)
+    rec = FraudManifestRecorder(run_dir / "fraud_manifest.jsonl")
+    rec.record(
+        tenant_id="t1",
+        event_id="ev-1",
+        pattern="impossible_travel_card",
+        expected_actions=("REVIEW", "BLOCK"),
+        actual_action="REVIEW",
+        risk_score=80.0,
+        sequence_id="seq-1",
+        step_index=1,
+        total_steps=2,
+        channel="pos",
+        difficulty="stealth",
+        typology="geo_velocity",
+        is_negative_control=False,
+        expected_rule_ids=("R_GEO",),
+        actual_rule_ids=["R_GEO"],
+        detected_at_step=1,
+        eval_target=True,
+    )
+    rec.record(
+        tenant_id="t1",
+        event_id="ev-2",
+        pattern="neg_legit_traveler",
+        expected_actions=("APPROVE",),
+        actual_action="APPROVE",
+        risk_score=8.0,
+        sequence_id="seq-2",
+        step_index=0,
+        total_steps=1,
+        channel="pos",
+        difficulty="negative_control",
+        typology="negative_control",
+        is_negative_control=True,
+        eval_target=True,
+    )
+
+    det = validate_fraud_detection(run_dir)
+    summary = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
+    summary["validators"] = [{"check": "idempotency", "passed": True}, det]
+    (run_dir / "summary.json").write_text(json.dumps(summary), encoding="utf-8")
+
+    # New format renders Confusion Matrix, Difficulty breakdown, and Coverage Matrix
+    out = render_html_report(summary, run_dir / "report.html")
+    html = out.read_text(encoding="utf-8")
+    assert "Matriz de Confusión" in html
+    assert "Verdaderos Positivos (TP)" in html
+    assert "Matriz de Cobertura (Canal × Tipología)" in html
+    assert "impossible_travel_card" in html
+    assert "neg_legit_traveler" in html
+    assert "geo_velocity" in html
+
+    # Legacy summary without confusion_matrix/by_pattern still renders without errors
+    legacy_dir = _make_sample_run(tmp_path, "20261220_110000_S04_legacy", rps=20.0, p99=75.0, passed=True)
+    legacy_summary = json.loads((legacy_dir / "summary.json").read_text(encoding="utf-8"))
+    legacy_out = render_html_report(legacy_summary, legacy_dir / "report.html")
+    assert legacy_out.is_file() and "Resumen Ejecutivo" in legacy_out.read_text(encoding="utf-8")
+
+    # Web API exposes latest_fraud_fpr_pct and full catalog metadata
+    client = TestClient(create_web_app(results_dir=tmp_path))
+    ov = client.get("/api/overview").json()
+    assert ov["kpis"]["latest_fraud_recall_pct"] == 100.0
+    assert ov["kpis"]["latest_fraud_fpr_pct"] == 0.0
+
+    cat = client.get("/api/catalog").json()
+    assert len(cat["fraud_patterns"]) >= 34
+    sample_pat = cat["fraud_patterns"]["impossible_travel_card"]
+    assert sample_pat["typology"] == "geo_velocity"
+    assert sample_pat["difficulty"] == "stealth"
+    assert sample_pat["channels"] == ["pos"]
+    assert sample_pat["is_negative_control"] is False
+
+
+
 

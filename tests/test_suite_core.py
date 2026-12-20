@@ -140,13 +140,13 @@ def test_event_factories_and_fraud_patterns() -> None:
     onb = build_onboarding_event(tenant_id=tid, customer=cust, rng=rng)
     assert onb["event_type"] == "onboarding"
 
-    # All 6 fraud patterns
+    # All catalog fraud & negative-control patterns
     patterns = load_fraud_patterns()
     gen = FraudPatternGenerator(patterns_cfg=patterns)
     for pat_name in patterns:
         steps = gen.generate_sequence(pattern=pat_name, tenant_id=tid, population=pop, rng=rng)
         assert len(steps) >= 1
-        assert any(s.track_as_fraud for s in steps)
+        assert any(s.track_as_fraud or s.is_negative_control for s in steps)
 
 
 def test_load_shapes_and_breakpoint_autostop() -> None:
@@ -275,3 +275,176 @@ def test_web_ui_endpoints() -> None:
     r_active = client.get("/api/runs/active")
     assert r_active.status_code == 200
     assert r_active.json()["status"] == "idle"
+
+
+def test_phase1_occurred_at_override_and_ato_steps() -> None:
+    rng = random.Random(7)
+    pop = BankingPopulation(size=50, seed=7)
+    cust = pop.pick_customer(rng)
+    tid = "00000000-0000-0000-0000-000000000011"
+    fixed_ts = "2026-12-20T03:15:00+00:00"
+
+    card_ev = build_card_auth_event(
+        tenant_id=tid, customer=cust, population=pop, channel="pos", rng=rng, occurred_at=fixed_ts
+    )
+    assert card_ev["occurred_at"] == fixed_ts
+
+    atm_ev = build_atm_event(
+        tenant_id=tid,
+        customer=cust,
+        rng=rng,
+        event_type="atm_pin_fail",
+        occurred_at=fixed_ts,
+        is_fraud=False,
+        external_scores={"vaa": 12, "mc_di": 80, "device_risk": 0.1},
+    )
+    assert atm_ev["occurred_at"] == fixed_ts
+    assert atm_ev["external_scores"]["vaa"] == 12
+
+    dig_ev = build_digital_event(
+        tenant_id=tid, customer=cust, event_type="login", channel="mobile_app", rng=rng, occurred_at=fixed_ts
+    )
+    assert dig_ev["occurred_at"] == fixed_ts
+
+    onb_ev = build_onboarding_event(
+        tenant_id=tid,
+        customer=cust,
+        rng=rng,
+        occurred_at=fixed_ts,
+        is_fraud=True,
+        external_scores={"vaa": 90, "mc_di": 850, "device_risk": 0.9},
+    )
+    assert onb_ev["occurred_at"] == fixed_ts
+    assert onb_ev["external_scores"]["vaa"] == 90
+
+    # ato_transfer includes all 4 digital evaluation steps: login -> device_change -> sensitive_data_change -> a2a_transfer
+    patterns = load_fraud_patterns()
+    gen = FraudPatternGenerator(patterns_cfg=patterns)
+    steps = gen.generate_sequence(pattern="ato_transfer", tenant_id=tid, population=pop, rng=rng)
+    ev_types = [s.payload.get("event_type") for s in steps if "event_type" in s.payload]
+    assert ev_types == ["login", "device_change", "sensitive_data_change", "a2a_transfer"]
+    assert all(s.sequence_id for s in steps)
+    assert [s.step_index for s in steps] == list(range(len(steps)))
+    assert all(s.total_steps == len(steps) for s in steps)
+
+
+def test_phase1_manifest_negative_controls_and_confusion_matrix(tmp_path: Path) -> None:
+    from stress.datagen.fraud import FraudManifestRecorder
+    from stress.validate import validate_fraud_detection
+
+    manifest_path = tmp_path / "fraud_manifest.jsonl"
+    rec = FraudManifestRecorder(manifest_path)
+
+    # 1. Obvious fraud TP (with rule match)
+    rec.record(
+        tenant_id="t1",
+        event_id="e1",
+        pattern="ecom_high_value",
+        expected_actions=("REVIEW", "BLOCK"),
+        actual_action="REVIEW",
+        risk_score=85.0,
+        sequence_id="seq-1",
+        step_index=1,
+        total_steps=2,
+        channel="ecom",
+        difficulty="obvious",
+        typology="amount",
+        is_negative_control=False,
+        expected_rule_ids=("R_ECOM_1500",),
+        actual_rule_ids=["R_ECOM_1500"],
+        detected_at_step=1,
+        eval_target=True,
+    )
+    # 2. Negative control TN
+    rec.record(
+        tenant_id="t1",
+        event_id="e2",
+        pattern="ecom_high_value",
+        expected_actions=("APPROVE",),
+        actual_action="APPROVE",
+        risk_score=5.0,
+        sequence_id="seq-1",
+        step_index=0,
+        total_steps=2,
+        channel="ecom",
+        difficulty="negative_control",
+        typology="negative_control",
+        is_negative_control=True,
+        eval_target=True,
+    )
+    # 3. Stealth fraud FN
+    rec.record(
+        tenant_id="t1",
+        event_id="e3",
+        pattern="impossible_travel_card",
+        expected_actions=("REVIEW", "BLOCK"),
+        actual_action="APPROVE",
+        risk_score=10.0,
+        sequence_id="seq-2",
+        step_index=1,
+        total_steps=2,
+        channel="pos",
+        difficulty="stealth",
+        typology="geo_velocity",
+        is_negative_control=False,
+        expected_rule_ids=("R_GEO",),
+        actual_rule_ids=[],
+        detected_at_step=None,
+        eval_target=True,
+    )
+    # 4. Non-target intermediate sequence step (should not affect confusion matrix)
+    rec.record(
+        tenant_id="t1",
+        event_id="e4",
+        pattern="impossible_travel_card",
+        expected_actions=("REVIEW", "BLOCK"),
+        actual_action="APPROVE",
+        risk_score=4.0,
+        sequence_id="seq-2",
+        step_index=0,
+        total_steps=2,
+        channel="pos",
+        difficulty="stealth",
+        typology="geo_velocity",
+        is_negative_control=False,
+        eval_target=False,
+    )
+
+    res = validate_fraud_detection(tmp_path)
+    assert res["confusion_matrix"] == {"tp": 1, "fp": 0, "tn": 1, "fn": 1}
+    assert res["total_fraud_events"] == 2
+    assert res["detected_fraud_events"] == 1
+    assert res["total_negative_controls"] == 1
+    assert res["precision_pct"] == 100.0
+    assert res["recall_pct"] == 50.0
+    assert res["fpr_pct"] == 0.0
+    assert res["rule_match_rate_pct"] == 50.0
+    assert res["by_pattern"]["ecom_high_value"]["avg_detected_at_step"] == 1.0
+    assert "ecom" in res["by_channel"] and "pos" in res["by_channel"]
+    assert res["by_difficulty"]["obvious"]["sla_passed"] is True
+    assert res["by_difficulty"]["stealth"]["sla_passed"] is False
+    assert res["by_difficulty"]["negative_control"]["sla_passed"] is True
+    assert res["passed"] is False  # stealth SLA enforced and failed
+
+    # Legacy manifest without difficulty/is_negative_control remains backward-compatible
+    legacy_dir = tmp_path / "legacy"
+    legacy_dir.mkdir()
+    (legacy_dir / "fraud_manifest.jsonl").write_text(
+        json.dumps(
+            {
+                "tenant_id": "t1",
+                "event_id": "leg-1",
+                "pattern": "card_testing",
+                "expected_actions": ["REVIEW", "BLOCK"],
+                "actual_action": "BLOCK",
+                "risk_score": 90.0,
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    leg_res = validate_fraud_detection(legacy_dir)
+    assert leg_res["passed"] is True
+    assert leg_res["overall_recall_pct"] == 100.0
+    assert leg_res["rule_match_rate_pct"] is None
+    assert leg_res["fpr_pct"] is None
